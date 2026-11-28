@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 28.11 14:42">
+  <meta name="build" content="build 28.11 14:44">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9310,7 +9310,7 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 28.11 14:42</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 28.11 14:44</div>
     </div>
   </aside>
 
@@ -24328,7 +24328,6 @@ function pwRender() {
           ${geoFlag(it.geo, 'w-4 h-3 mr-1 inline-block align-[-1px]')}<span class="text-sky-300">${apEsc((it.geo || '—').toUpperCase())}</span>
           ${it.provider ? `<span class="text-slate-400 ml-1.5">· ${apEsc(it.provider)}</span>` : ''}
           ${it.offer ? `<span class="text-slate-600 ml-1.5">· ${apEsc(it.offer)}</span>` : ''}
-          <span class="text-slate-600 ml-1.5">· ${links.length} ${links.length === 1 ? 'силка' : 'силок'}</span>
           ${pwNoKtid(it)}
         </p>
         <div class="flex items-center gap-1.5 shrink-0">
@@ -24340,14 +24339,14 @@ function pwRender() {
       <!-- Назва — головне на картці: саме її вставляють у кабінет.
            Клік по ній копіює РІВНО те, що видно: якщо в назві стоїть
            {date}, копіюється вже з сьогоднішньою датою. -->
-      <div class="mt-3">
-        <div class="flex items-center justify-between gap-2 h-5 mb-1"><span class="text-[9px] font-black uppercase tracking-widest text-sky-300">Кампанія</span></div>
+      <div class="mt-2">
+        <div class="flex items-center justify-between gap-2 h-4 mb-0.5"><span class="text-[9px] font-black uppercase tracking-widest text-sky-300">Кампанія</span></div>
         <div onclick="pwCopy(event, this)" data-v="${apEsc(shown)}"
           title="${apEsc(shown)}&#10;Клік — скопіювати назву"
           class="flex items-center gap-2 h-8 px-2.5 rounded-lg bg-black/30 min-w-0 cursor-pointer hover:bg-black/50 transition"><code class="flex-1 min-w-0 truncate text-[12px] font-mono text-white">${apEsc(shown)}</code></div>
       </div>
 
-      <div class="mt-3 flex items-center justify-between gap-2 h-5 mb-1">
+      <div class="mt-2 flex items-center justify-between gap-2 h-4 mb-0.5">
         <span class="text-[9px] font-black uppercase tracking-widest text-slate-500">Силки</span>
         ${links.length > 1 ? `<button onclick="pwCopy(event, this)" data-v="${apEsc(links.join('\n'))}" title="Скопіювати всі силки"
           class="inline-flex items-center gap-1 h-5 text-[9px] font-black uppercase tracking-widest px-2 rounded-md bg-white/5 hover:bg-white/15 text-slate-400 hover:text-white transition">Copy ${COPY}</button>` : ''}
@@ -24355,7 +24354,7 @@ function pwRender() {
       ${links.length ? links.map((u, i) => {
         const di = pwDomInfo(u);
         return `
-        <div class="flex items-center gap-2 h-8 px-2.5 rounded-lg bg-black/30 min-w-0 ${i ? 'mt-1' : ''}">
+        <div class="flex items-center gap-2 h-8 px-2.5 rounded-lg bg-black/30 min-w-0 ${i ? 'mt-0.5' : ''}">
           ${pwDomMark(u)}
           <span onclick="pwCopy(event, this)" data-v="${apEsc(u)}"
              title="${apEsc(u)}&#10;Клік — скопіювати силку"
@@ -24370,8 +24369,8 @@ function pwRender() {
         </div>`; }).join('') : `<p class="text-[10px] font-bold text-amber-400/90">
         Силок ще немає — «змінити» і впиши їх, по одній на рядок.</p>`}
 
-      ${it.subs ? `<div class="mt-3">
-        <div class="flex items-center justify-between gap-2 h-5 mb-1"><span class="text-[9px] font-black uppercase tracking-widest text-violet-300">Сабки</span></div>
+      ${it.subs ? `<div class="mt-2">
+        <div class="flex items-center justify-between gap-2 h-4 mb-0.5"><span class="text-[9px] font-black uppercase tracking-widest text-violet-300">Сабки</span></div>
         <div class="flex items-center gap-2 h-8 px-2.5 rounded-lg bg-black/30 min-w-0">
         <code onclick="pwCopy(event, this)" data-v="${apEsc(it.subs)}"
           title="${apEsc(it.subs)}&#10;Клік — скопіювати параметри"
