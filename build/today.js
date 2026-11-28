@@ -179,7 +179,7 @@ const tdSum = rows => rows.reduce((a, x) => ({ s: a.s + x.s, im: a.im + x.im, lc
 
 /* Порядок — як просили: кожне число поруч зі своєю ціною
    (Clicks-CPC, Regs-CPR, Deps-CPA), а не лічильники окремо від цін. */
-const TD_COLS = ['Spend', 'Impr.', 'CTR', 'CPM', 'Clicks', 'CPC', '📲', 'CPL / CPI', 'Regs', 'CPR', 'Deps', 'CPA'];
+const TD_COLS = ['Spend', 'Impr.', 'CTR', 'CPM', 'Clicks', 'CPC', 'Install / Lead', 'CPL / CPI', 'Regs', 'CPR', 'Deps', 'CPA'];
 /* 📲 — ліди або інстали, як у листах правил: апка — інстали, веб —
    ліди. Є обидва — пишемо обидва, щоб не вибирати за людину. */
 function tdCells(t) {
