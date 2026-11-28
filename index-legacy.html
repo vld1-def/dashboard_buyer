@@ -12789,6 +12789,8 @@ async function pwCopy(ev, el) {
 }
 
 // Силки, які вимагають уваги — по них і фільтр, і число в підписі.
+const pwBadOpen = {};
+window.pwBadToggle = function (ev, id) { ev.stopPropagation(); pwBadOpen[id] = !pwBadOpen[id]; pwRender(); };
 const pwBadLinks = it => (it.links || []).filter(u => PW_BAD[pwDomInfo(u).state]);
 const pwBadCount = () => pwItems.reduce((s, it) => s + pwBadLinks(it).length, 0);
 
@@ -13139,7 +13141,15 @@ function pwRender() {
     + '<path d="M7 17 17 7M9 7h8v8"/></svg>';
 
   const card = it => {
-    const links = (it.links || []).filter(Boolean);
+    const allLinks = (it.links || []).filter(Boolean);
+    /* «автоматично приховуй силки які не працюють». Неробочі (бан,
+       лежить, не знайдено) ховаємо з картки й з «Copy», щоб їх не
+       вставили в кабінет. Зовсім не губимо: рядок «N не працюють»
+       розгортає їх — інакше не було б як побачити, що саме впало. */
+    const badSet = allLinks.filter(u => PW_BAD[pwDomInfo(u).state]);
+    const showBad = !!pwBadOpen[it.id];
+    const links = allLinks.filter(u => showBad || !PW_BAD[pwDomInfo(u).state]);
+    const goodLinks = allLinks.filter(u => !PW_BAD[pwDomInfo(u).state]);
     const shown = pwName(it);              // назва з уже підставленою датою
     const nBad = pwBadLinks(it).length;
     /* Силки звузились на ширину превю: вони й так обрізаються по
@@ -13173,7 +13183,7 @@ function pwRender() {
 
       <div class="mt-2 flex items-center justify-between gap-2 h-4 mb-0.5">
         <span class="text-[9px] font-black uppercase tracking-widest text-slate-500">Силки</span>
-        ${links.length > 1 ? `<button onclick="pwCopy(event, this)" data-v="${apEsc(links.join('\n'))}" title="Скопіювати всі силки"
+        ${goodLinks.length > 1 ? `<button onclick="pwCopy(event, this)" data-v="${apEsc(goodLinks.join('\n'))}" title="Скопіювати всі робочі силки"
           class="inline-flex items-center gap-1 h-5 text-[9px] font-black uppercase tracking-widest px-2 rounded-md bg-white/5 hover:bg-white/15 text-slate-400 hover:text-white transition">Copy ${COPY}</button>` : ''}
       </div>
       ${links.length ? links.map((u, i) => {
@@ -13191,8 +13201,11 @@ function pwRender() {
           <a href="${apEsc(pwHref(u))}" target="_blank" rel="noopener noreferrer"
              onclick="event.stopPropagation()" title="Відкрити в новій вкладці"
              class="shrink-0 -mr-1 p-1 rounded-md text-slate-500 hover:text-sky-300 hover:bg-white/10 transition">${OPEN}</a>
-        </div>`; }).join('') : `<p class="text-[10px] font-bold text-amber-400/90">
-        Силок ще немає — «змінити» і впиши їх, по одній на рядок.</p>`}
+        </div>`; }).join('') : (badSet.length ? '' : `<p class="text-[10px] font-bold text-amber-400/90">
+        Силок ще немає — «змінити» і впиши їх, по одній на рядок.</p>`)}
+      ${badSet.length ? `<button onclick="pwBadToggle(event, '${it.id}')"
+        class="pw-badtg mt-1 text-[9px] font-black uppercase tracking-widest text-rose-300/70 hover:text-rose-200 transition">
+        ${showBad ? 'сховати неробочі' : `${badSet.length} не працю${badSet.length === 1 ? 'є' : 'ють'} · показати`}</button>` : ''}
 
       ${it.subs ? `<div class="mt-2">
         <div class="flex items-center justify-between gap-2 h-4 mb-0.5"><span class="text-[9px] font-black uppercase tracking-widest text-violet-300">Сабки</span></div>
