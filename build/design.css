@@ -7961,3 +7961,10 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
 .sk-apcard .sk-box { height: 32px; border-radius: 8px; width: 100%; }
 .sk-apcard .sk-gal { height: 180px; border-radius: 14px; width: 100%; margin-top: 14px; }
 .lc-folder { max-width: calc(100% - 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Розділи форми правила згортаються кліком по заголовку (rlSecToggle). */
+.rl-sec-h[onclick] { cursor: pointer; user-select: none; }
+.rl-sec-h[onclick]::before { content: '▾'; display: inline-block; width: 10px; margin-right: 2px; transition: transform .15s; color: var(--text-muted); }
+.rl-sec.is-shut > .rl-sec-h::before { transform: rotate(-90deg); }
+.rl-sec-h[onclick]:hover { color: var(--text-main); }
+.rl-sec.is-shut > :not(.rl-sec-h) { display: none !important; }

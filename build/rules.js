@@ -545,6 +545,24 @@ function rlBlank() {
            when: [{ m: 'cpc_link', op: '>', v: 1.5 }], cabs: [], nameHas: '', geo: [], crs: [] };
 }
 
+/* «пункти можна було приховувати і відкривати». Клік по заголовку
+   розділу ховає його вміст; що згорнуто — пам'ятаємо в браузері
+   (налаштування робочого місця, не дані команди). За замовчуванням
+   усе відкрите: нове правило мусить бути видно цілим. */
+let rlShut = null;
+function rlShutGet() {
+  if (rlShut) return rlShut;
+  try { rlShut = new Set(JSON.parse(localStorage.getItem('rl_shut') || '[]')); } catch (e) { rlShut = new Set(); }
+  return rlShut;
+}
+function rlSecShut(k) { return rlShutGet().has(k); }
+window.rlSecToggle = function (h) {
+  const sec = h.closest('.rl-sec'); if (!sec) return;
+  const k = sec.getAttribute('data-sec'), s = rlShutGet();
+  const shut = sec.classList.toggle('is-shut');
+  if (k) { shut ? s.add(k) : s.delete(k); try { localStorage.setItem('rl_shut', JSON.stringify([...s])); } catch (e) {} }
+};
+
 function rlForm(r, i) {
   /* Звʼязка між умовами стоїть МІЖ ними, а не лише в селекті нагорі:
      правило читають згори вниз, і «усі одразу» чи «будь-яка» —
@@ -563,8 +581,8 @@ function rlForm(r, i) {
     </div>`;
   return `<div class="rl-form" id="rl-form">
 
-    <div class="rl-sec">
-      <h4 class="rl-sec-h">The rule</h4>
+    <div class="rl-sec${rlSecShut('rule') ? ' is-shut' : ''}" data-sec="rule">
+      <h4 class="rl-sec-h" onclick="rlSecToggle(this)" title="Click to hide / show">The rule</h4>
       <div class="rl-form-top">
         <input class="rl-in is-full" id="rl-f-name" placeholder="Rule name — e.g. Expensive link clicks" value="${rlEsc(r.name)}">
         <label class="rl-f"><span class="rl-f-l">Looks at</span>
@@ -579,14 +597,14 @@ function rlForm(r, i) {
       </div>
     </div>
 
-    <div class="rl-sec">
-      <h4 class="rl-sec-h">When</h4>
+    <div class="rl-sec${rlSecShut('when') ? ' is-shut' : ''}" data-sec="when">
+      <h4 class="rl-sec-h" onclick="rlSecToggle(this)" title="Click to hide / show">When</h4>
       <div class="rl-conds" id="rl-conds">${r.when.map(cond).join('')}</div>
       <button type="button" class="rl-mini" onclick="rlCondAdd()">+ condition</button>
     </div>
 
-    <div class="rl-sec">
-      <h4 class="rl-sec-h">Where it applies</h4>
+    <div class="rl-sec${rlSecShut('where') ? ' is-shut' : ''}" data-sec="where">
+      <h4 class="rl-sec-h" onclick="rlSecToggle(this)" title="Click to hide / show">Where it applies</h4>
       <div class="rl-form-bot">
         <label class="rl-f"><span class="rl-f-l">Only from spend</span>
           <span class="rl-pre"><input class="rl-in is-num" id="rl-f-min" type="number" step="0.5" min="0.01" value="${rlEsc(r.minSpend == null ? 10 : r.minSpend)}"></span></label>
@@ -617,8 +635,8 @@ function rlForm(r, i) {
       </div>
     </div>
 
-    <div class="rl-sec">
-      <h4 class="rl-sec-h">What it may do</h4>
+    <div class="rl-sec${rlSecShut('may') ? ' is-shut' : ''}" data-sec="may">
+      <h4 class="rl-sec-h" onclick="rlSecToggle(this)" title="Click to hide / show">What it may do</h4>
       <!-- Єдиний перемикач у формі, після якого реклама справді
            вимикається. Підпис під ним каже, що буде, якщо його НЕ
            чіпати: без цього «report only» лишалось жаргоном. -->
