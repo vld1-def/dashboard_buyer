@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 28.11 14:55">
+  <meta name="build" content="build 28.11 15:12">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9313,7 +9313,7 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 28.11 14:55</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 28.11 15:12</div>
     </div>
   </aside>
 
@@ -21882,10 +21882,31 @@ function apOpenGet() {
 }
 function apOpenSave() { try { localStorage.setItem('ap_open', JSON.stringify([...apOpenGet()])); } catch (e) {} }
 window.apGrpToggle = function (key) {
-  const o = apOpenGet(); o.has(key) ? o.delete(key) : o.add(key); apOpenSave(); apRenderMode();
+  const o = apOpenGet(); o.has(key) ? o.delete(key) : o.add(key); apOpenSave();
+  /* Відкрив гео — запам'ятовуємо, щоб «+ Апка» / «+ Шаблон» / «+ Кампанія»
+     підставили саме його. Ключ гео: «mode|GEO» (з «!» — це закриття). */
+  const m = /^(!?)(app|pwa)\|([^|]+)$/.exec(key);
+  if (m && (m[1] ? !o.has(key) : o.has(key))) apCtxSet(m[2], m[3], '');
+  apRenderMode();
 };
+/* ГЕО (і постачальник) ДЛЯ «ДОДАТИ» — з того, що відкрито в списку.
+   Доти бралось з дерева-фільтра (apGeo/pwGeo), а дерево сховане:
+   відкрив TJ, тиснеш «додати» — а гео порожнє. */
+const apCtx = { app: { geo: '', prov: '' }, pwa: { geo: '', prov: '' } };
+function apCtxSet(mode, geo, prov) { apCtx[mode] = { geo: String(geo || '').toUpperCase(), prov: String(prov || '') }; }
+function apCtxGet(mode) {
+  const c = apCtx[mode] || {};
+  const geo = /^[A-Za-z]{2}$/.test(c.geo || '') ? c.geo.toUpperCase() : '';
+  const prov = c.prov && c.prov !== '—' ? c.prov : '';
+  return { geo, prov };
+}
 window.apShowMore = function (key) { apShowAll.add(key); apRenderMode(); };
-window.apSel = function (mode, id) { apSelId[mode] = id; apRenderMode(); };
+window.apSel = function (mode, id) {
+  apSelId[mode] = id;
+  const it = (mode === 'pwa' ? pwItems : apItems).find(x => x.id === id);
+  if (it) apCtxSet(mode, it.geo, String(it.provider || '').trim());
+  apRenderMode();
+};
 
 /* Стан силки → клас крапки (ті самі стани, що й pwDomMark). */
 function apDotCls(u) {
@@ -22154,7 +22175,7 @@ async function apAddFunnel(isApp) {
   /* ГЕО — З ВІДКРИТОГО ДЕРЕВА. Відкрив TJ і тиснеш «додати» — апка
      майже завжди саме для TJ, і друкувати його вдруге зайве.
      «—» — це гілка «без гео», її не підставляємо. */
-  const openGeo = String((apMode === 'pwa' ? pwGeo : apGeo) || '').trim();
+  const openGeo = String((apMode === 'pwa' ? pwGeo : apGeo) || '').trim() || apCtxGet(apMode).geo;
   const geoNow = /^[A-Za-z]{2}$/.test(openGeo) ? openGeo.toUpperCase() : '';
   const v = await ask({
     title: isApp ? 'Додати апку' : 'Додати воронку',
@@ -22819,7 +22840,8 @@ async function apCopy(ev, el) {
 /* ─────────── редактор ─────────── */
 function apNew() {
   apEditId = null;
-  apShowEditor({ geo: apGeo, provider: apProv === '—' ? '' : apProv,
+  const cx = apCtxGet('app');
+  apShowEditor({ geo: apGeo || cx.geo, provider: apGeo ? (apProv === '—' ? '' : apProv) : cx.prov,
                  naming: '', deeplink: '', note: '', subs: [] });
 }
 function apEdit(id) {
@@ -24438,8 +24460,13 @@ function pwNew() {
   pwEditId = null;
   // Нова кампанія: назву щойно взяли з кабінета, дата в ній — дата заливу.
   pwDateAuto = true;
-  pwShowEditor({ name: '', geo: pwGeo === '—' ? '' : pwGeo,
-                 provider: pwProv === '—' ? '' : pwProv, links: [], note: '' });
+  const cx = apCtxGet('pwa');
+  pwShowEditor({ name: '', geo: pwGeo ? (pwGeo === '—' ? '' : pwGeo) : cx.geo,
+                 provider: pwGeo ? (pwProv === '—' ? '' : pwProv) : cx.prov, links: [], note: '' });
+  if (!pwGeo && cx.geo) {
+    const g = document.getElementById('pw-f-geo');
+    if (g) { g.dataset.auto = '1'; g.addEventListener('input', () => delete g.dataset.auto, { once: true }); }
+  }
 }
 function pwEdit(id) {
   const it = pwItems.find(x => x.id === id);
@@ -24551,6 +24578,9 @@ function pwNameHint() {
   const g = pwGuess(name);
   const geo = document.getElementById('pw-f-geo');
   const off = document.getElementById('pw-f-offer');
+  /* Гео, підставлене з відкритої групи, — лише здогадка: назва з
+     кабінета знає точніше, тож поступаємось їй. */
+  if (geo && geo.dataset.auto && g.geo && geo.value.toUpperCase() !== String(g.geo).toUpperCase()) { geo.value = ''; delete geo.dataset.auto; }
   if (geo) geo.placeholder = g.geo ? 'Гео — з назви: ' + g.geo : 'Гео';
   if (off) off.placeholder = g.offer ? 'Оффер — з назви: ' + g.offer : 'Оффер';
 

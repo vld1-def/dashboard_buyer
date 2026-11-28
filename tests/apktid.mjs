@@ -39,7 +39,7 @@ ok('без постачальника — найчастіше число на �
 ok('PWA-воронки в число не йдуть', K.apKtidNum('KG', '').num === '10775');
 ok('порожня назва — порожньо', k('', 'TJ') === '');
 
-ok('гео — з відкритого дерева, «—» не підставляється', /const openGeo = String\(\(apMode === 'pwa' \? pwGeo : apGeo\) \|\| ''\)\.trim\(\);/.test(SRC)
+ok('гео — з відкритого дерева, «—» не підставляється', /const openGeo = String\(\(apMode === 'pwa' \? pwGeo : apGeo\) \|\| ''\)\.trim\(\)( \|\| apCtxGet\(apMode\)\.geo)?;/.test(SRC)
   && /\/\^\[A-Za-z\]\{2\}\$\/\.test\(openGeo\)/.test(SRC) && /value: geoNow,/.test(SRC));
 ok('KTID оновлюється живцем, доки його не поправили руками', /onOpen: apKtidLive/.test(SRC)
   && /auto = !String\(ktEl\.value \|\| ''\)\.trim\(\);/.test(SRC));
