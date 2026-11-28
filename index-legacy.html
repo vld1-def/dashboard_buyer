@@ -10764,7 +10764,7 @@ function apGroupPaint(el, rows, card, mode) {
   const badWord = mode === 'pwa' ? 'під увагою' : 'апок у бані';
   const head = mode === 'pwa'
     ? '<div class="apg-th-row"><span>Офер</span><span>Назва кампанії</span><span>Домени</span><span>Дизайн</span><span></span></div>'
-    : '<div class="apg-th-row is-app"><span>Шаблон</span><span>Апка</span><span>Неймінг</span><span></span></div>';
+    : '';
   const geos = [...byGeo.keys()].sort();
   let html = head;
   geos.forEach(g => {
@@ -10786,6 +10786,15 @@ function apGroupPaint(el, rows, card, mode) {
       const list = provs.get(p), pk = gk + '|' + p;
       const pOpen = q || provs.size === 1 || !open.has('-' + pk);
       const pb = list.filter(it => apBadOf(it, mode)).length;
+      /* ПРІЛКИ: рядок постачальника — і є запис. «не треба клікнув на
+         постачальника потім на апку, тільки на постачальника» — шаблон
+         прілки живе на рівні гео + постачальник, а апки всередині нього
+         (вибір, бан) — уже в картці праворуч. */
+      if (mode === 'app') {
+        const on = list.some(it => it.id === apSelId[mode]);
+        html += `<div class="apg-prov is-pick${on ? ' is-sel' : ''}" onclick="apSel('app','${list[0].id}')">${apEsc(p)}${list.length > 1 ? `<span class="apg-pill">${list.length}</span>` : ''}<span class="apg-sp"></span>${pb ? `<span class="apg-bad">${pb} ${badWord}</span>` : ''}</div>`;
+        return;
+      }
       html += `<div class="apg-prov" onclick="apGrpToggle('-${pk}')"><span class="apg-car">${pOpen ? '▾' : '▸'}</span>${apEsc(p)}<span class="apg-pill">${list.length}</span><span class="apg-sp"></span>${pb ? `<span class="apg-bad">${pb}</span>` : ''}</div>`;
       if (!pOpen) return;
       const all = q || apShowAll.has(pk) || list.length <= AP_SHOW + 1;
@@ -10799,7 +10808,12 @@ function apGroupPaint(el, rows, card, mode) {
   const pane = document.getElementById('ap-pane');
   if (pane) {
     const it = rows.find(x => x.id === apSelId[mode]);
-    pane.innerHTML = it ? card(it) : '';
+    /* У прілках вибір — постачальник: показуємо всі його шаблони цього гео. */
+    const same = it && mode === 'app'
+      ? rows.filter(x => (x.geo || '—').toUpperCase() === (it.geo || '—').toUpperCase()
+          && (String(x.provider || '').trim() || '—') === (String(it.provider || '').trim() || '—'))
+      : (it ? [it] : []);
+    pane.innerHTML = same.map(card).join('<div class="h-3"></div>');
   }
 }
 

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 28.11 14:49">
+  <meta name="build" content="build 28.11 14:55">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9017,6 +9017,9 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
 .apg-row { height: 44px; padding: 0 16px 0 56px; border-bottom: 1px solid rgba(255,255,255,.035); cursor: pointer; }
 .apg-row:hover { background: rgba(255,255,255,.025); }
 .apg-row.is-sel { background: rgba(139,92,246,.09); box-shadow: inset 3px 0 0 var(--accent); }
+.apg-prov.is-pick { height: 40px; font-size: 11.5px; letter-spacing: .02em; text-transform: none; font-weight: 700; color: #d4d4dc; }
+.apg-prov.is-pick:hover { background: rgba(255,255,255,.025); }
+.apg-prov.is-pick.is-sel { background: rgba(139,92,246,.09); box-shadow: inset 3px 0 0 var(--accent); color: #fff; }
 .apg-of { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .apg-nm { font: 600 12px 'JetBrains Mono', ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .apg-app { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11.5px; }
@@ -9310,7 +9313,7 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 28.11 14:49</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 28.11 14:55</div>
     </div>
   </aside>
 
@@ -21939,7 +21942,7 @@ function apGroupPaint(el, rows, card, mode) {
   const badWord = mode === 'pwa' ? 'під увагою' : 'апок у бані';
   const head = mode === 'pwa'
     ? '<div class="apg-th-row"><span>Офер</span><span>Назва кампанії</span><span>Домени</span><span>Дизайн</span><span></span></div>'
-    : '<div class="apg-th-row is-app"><span>Шаблон</span><span>Апка</span><span>Неймінг</span><span></span></div>';
+    : '';
   const geos = [...byGeo.keys()].sort();
   let html = head;
   geos.forEach(g => {
@@ -21961,6 +21964,15 @@ function apGroupPaint(el, rows, card, mode) {
       const list = provs.get(p), pk = gk + '|' + p;
       const pOpen = q || provs.size === 1 || !open.has('-' + pk);
       const pb = list.filter(it => apBadOf(it, mode)).length;
+      /* ПРІЛКИ: рядок постачальника — і є запис. «не треба клікнув на
+         постачальника потім на апку, тільки на постачальника» — шаблон
+         прілки живе на рівні гео + постачальник, а апки всередині нього
+         (вибір, бан) — уже в картці праворуч. */
+      if (mode === 'app') {
+        const on = list.some(it => it.id === apSelId[mode]);
+        html += `<div class="apg-prov is-pick${on ? ' is-sel' : ''}" onclick="apSel('app','${list[0].id}')">${apEsc(p)}${list.length > 1 ? `<span class="apg-pill">${list.length}</span>` : ''}<span class="apg-sp"></span>${pb ? `<span class="apg-bad">${pb} ${badWord}</span>` : ''}</div>`;
+        return;
+      }
       html += `<div class="apg-prov" onclick="apGrpToggle('-${pk}')"><span class="apg-car">${pOpen ? '▾' : '▸'}</span>${apEsc(p)}<span class="apg-pill">${list.length}</span><span class="apg-sp"></span>${pb ? `<span class="apg-bad">${pb}</span>` : ''}</div>`;
       if (!pOpen) return;
       const all = q || apShowAll.has(pk) || list.length <= AP_SHOW + 1;
@@ -21974,7 +21986,12 @@ function apGroupPaint(el, rows, card, mode) {
   const pane = document.getElementById('ap-pane');
   if (pane) {
     const it = rows.find(x => x.id === apSelId[mode]);
-    pane.innerHTML = it ? card(it) : '';
+    /* У прілках вибір — постачальник: показуємо всі його шаблони цього гео. */
+    const same = it && mode === 'app'
+      ? rows.filter(x => (x.geo || '—').toUpperCase() === (it.geo || '—').toUpperCase()
+          && (String(x.provider || '').trim() || '—') === (String(it.provider || '').trim() || '—'))
+      : (it ? [it] : []);
+    pane.innerHTML = same.map(card).join('<div class="h-3"></div>');
   }
 }
 
