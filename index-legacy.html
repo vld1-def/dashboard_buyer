@@ -10495,13 +10495,29 @@ function apAppId(raw) {
 
 async function openAppsModal() {
   document.getElementById('apps-modal').classList.remove('hidden');
-  if (!apLoaded) { apLoaded = true; await apLoad(); }
+  if (!apLoaded) { apLoaded = true; apSkeleton(); await apLoad(); }
   /* Режим пам'ятаємо в браузері: хто живе в PWA, щоразу перемикав би
      вкладку руками. Це налаштування робочого місця, а не дані команди,
      тому localStorage, а не team_settings. */
   try { apMode = localStorage.getItem(AP_MODE_KEY) === 'pwa' ? 'pwa' : 'app'; } catch (e) {}
   apModePaint();
   apRenderMode();
+}
+/* КАРКАС ЗАМІСТЬ ПОРОЖНЬОГО ВІКНА — «як у fb live уявні блоки». Поки
+   їдуть шаблони, воронки й стан доменів, у списку — сірі групи гео з
+   рядками, а праворуч — обрис картки. Ті самі .sk з переливом, що й у
+   FB LIVE, щоб завантаження в CRM виглядало однаково. apRenderMode
+   після завантаження просто перемальовує обидва місця. */
+function apSkeleton() {
+  const list = document.getElementById('ap-list');
+  const pane = document.getElementById('ap-pane');
+  const geo = w => `<div class="apg-geo sk-apg"><i class="sk sk-flag"></i><i class="sk" style="width:${w}px"></i><span class="apg-sp"></span><i class="sk sk-pill"></i></div>`;
+  const row = (a, b) => `<div class="apg-row sk-apg"><i class="sk" style="width:${a}%"></i><i class="sk" style="width:${b}%"></i><i class="sk sk-dots"></i></div>`;
+  if (list) list.innerHTML = `<div aria-busy="true" aria-label="Loading">${
+    geo(90) + row(18, 52) + row(14, 44) + row(20, 48) + geo(70) + row(16, 40) + row(12, 50) + geo(80) + geo(60)}</div>`;
+  const fld = (lw) => `<i class="sk sk-lbl" style="width:${lw}px"></i><i class="sk sk-box"></i>`;
+  if (pane) pane.innerHTML = `<div class="sk-apcard"><div class="sk-aphd"><i class="sk sk-flag"></i><i class="sk" style="width:46%"></i><span class="apg-sp"></span><i class="sk sk-btn"></i><i class="sk sk-btn"></i></div>
+    ${fld(60)}${fld(46)}<i class="sk sk-box"></i><i class="sk sk-box"></i>${fld(50)}<i class="sk sk-gal"></i></div>`;
 }
 function closeAppsModal() {
   document.getElementById('apps-modal').classList.add('hidden');
