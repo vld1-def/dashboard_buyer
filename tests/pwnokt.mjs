@@ -137,4 +137,16 @@ for (const [mask, name] of CASES) {
     mine === theirs, { mine, theirs });
 }
 
+/* ── ШАБЛОН ІЗ БАЗИ ПРИХОДИТЬ РЯДКОМ ──
+   team_settings.value — TEXT. Доти pwMaskLoad чекав об'єкт, рядок
+   мовчки відкидав, і назви AppHeroes «MPlayA-KG-[11129-19393]-…»
+   світились «no ktid», хоч шаблон постачальника був заданий. */
+const fromDb = await page.evaluate(async () => {
+  const keep = window.getTeamSetting;
+  window.getTeamSetting = async () => JSON.stringify({ mask: '*_{geo}_{ktid}', prov: { 'appsheroes.com': '*-{geo}-[{ktid}]-*' } });
+  try { await pwMaskLoad(); } finally { window.getTeamSetting = keep; }
+  return pwKtid('MPlayA-KG-[11129-19393]-{date:DD/MM} 001');
+});
+ok('шаблон постачальника з рядка JSON працює', fromDb === '11129-19393', fromDb);
+
 await done(browser, srv, errs);

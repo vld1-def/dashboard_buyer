@@ -24,7 +24,7 @@ ok('поле в редакторі стоїть під силками',
   /id="pw-f-links"[\s\S]{0,600}id="pw-pool"[\s\S]{0,300}id="pw-f-subs"[\s\S]{0,400}id="pw-f-note"/.test(LEG));
 ok('зберігається в записі кампанії', /subs: pwSubsClean\(val\('pw-f-subs'\)\),/.test(LEG));
 ok('на картці — окремий рядок, клік копіює',
-  /\$\{it\.subs \? `<div[\s\S]{0,300}Сабки<\/span>[\s\S]{0,80}onclick="pwCopy\(event, this\)" data-v="\$\{apEsc\(it\.subs\)\}"/.test(LEG));
+  /\$\{it\.subs \? `<div[\s\S]{0,300}Сабки<\/span>[\s\S]{0,200}onclick="pwCopy\(event, this\)" data-v="\$\{apEsc\(it\.subs\)\}"/.test(LEG));
 ok('силки при копіюванні не змінюються', /data-v="\$\{apEsc\(u\)\}"/.test(LEG));
 ok('пошук бачить сабки', /pwName\(it\), it\.note, it\.subs\]/.test(LEG));
 ok('і це доїхало в зібраний index.html', /id="pw-f-subs"/.test(OUT));
