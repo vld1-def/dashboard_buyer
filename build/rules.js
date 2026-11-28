@@ -367,6 +367,20 @@ function rlLogPaint() {
       'Rule: ' + (r.rule_name || ''), money(m.spend) + ' · click ' + cpc + ' · lead ' + cpl + ' · ' + (Number(m.leads) || 0) + ' lead(s)',
       String(r.at || '').slice(0, 16).replace('T', ' '), r.error ? '⚠ ' + r.error : '',
       r.dry ? 'Report only — nothing was touched' : ''].filter(Boolean).join('\n');
+    /* Рішення фул стопу — окремим рядком: креатив і «погано N з M». */
+    if (r.level === 'fullstop') {
+      const t2 = ['FULL STOP · ' + (r.entity_name || r.entity_id), 'Rule: ' + (r.rule_name || ''),
+        'Bad ' + (m.bad || 0) + ' of ' + (m.campaigns || 0) + ' campaigns (' + (m.pct || 0) + '%) ≥ ' + (m.limit || 0) + '%',
+        (r.dry ? 'Would stop ' : 'Stopped ' + (m.stopped || 0) + ' of ') + (m.targets || 0) + ' ' + (m.what === 'campaigns' ? 'campaigns' : 'ads') + ' in ' + (m.cabinets || 0) + ' cabinet(s)',
+        money(m.spend) + ' · ' + (Number(m.leads) || 0) + ' lead(s) · ' + (Number(m.installs) || 0) + ' install(s)',
+        String(r.at || '').slice(0, 16).replace('T', ' '), r.error ? '⚠ ' + r.error : ''].filter(Boolean).join('\n');
+      return `<div class="rl-log-row ${r.dry ? 'is-dry' : r.ok ? '' : 'is-bad'}" title="${rlEsc(t2)}">
+      <span class="rl-log-m">${r.dry ? '\u{1F9EA}' : r.ok ? '⛔' : '⚠'}</span>
+      <span class="rl-log-n"><b>FULL STOP</b> ${rlEsc(r.entity_name || r.entity_id)} · ${m.bad || 0}/${m.campaigns || 0}</span>
+      <span class="rl-log-x">${money(m.spend)}</span>
+      <span class="rl-log-t">${ago}</span>
+    </div>`;
+    }
     return `<div class="rl-log-row ${r.dry ? 'is-dry' : r.ok ? '' : 'is-bad'}" title="${rlEsc(tip)}">
       <span class="rl-log-m">${mark}</span>
       <span class="rl-log-n">${rlEsc(r.entity_name || r.entity_id)}</span>
@@ -383,7 +397,8 @@ function rlWords(r) {
     const v = m && m.money ? '$' + c.v : c.v;
     return (m ? m.label : c.m) + ' ' + c.op + ' ' + v;
   };
-  return (r.when || []).map(one).join(r.match === 'any' ? '  OR  ' : '  AND  ');
+  return (r.when || []).map(one).join(r.match === 'any' ? '  OR  ' : '  AND  ')
+    + (r.level === 'ad' && r.fs && r.fs.on ? '  ·  full stop ≥ ' + r.fs.pct + '%' : '');
 }
 
 /* Блок «Never check» угорі панелі: чипи кабінетів і рядок з
@@ -539,6 +554,54 @@ function rlCrList() {
   return [...new Set(all.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 }
 
+/* ═══ FULL STOP — розділ форми, лише для правила на оголошення ═══
+
+   «якщо воно налаштоване на ad — додаємо нашу нову функцію, якщо ні —
+   вона не активна». Перемикач «Stop the creative everywhere» вимкнений
+   за замовчуванням: доки його не ввімкнули, правило працює як і було.
+   Пояснення — підказкою при наведенні («?»), не текстом у блоці:
+   «в самому блоці не пояснюй пункти, це займає місце». */
+const RL_FS_DEF = { on: false, pct: 50, min: 3, what: 'ads' };
+const RL_FS_TIP = {
+  on: 'Looks at every active ad with the same creative (the key in the ad name, e.g. KG_000) across all your cabinets, campaign by campaign. A campaign is bad when this rule\'s conditions are true on that creative\'s numbers in it — the "Only from spend" threshold does not apply here. Campaigns with no spend yet are counted, but are never bad.',
+  pct: 'Share of bad campaigns among ALL active campaigns with this creative. 9 of 10 = 90% ≥ 50% → the creative is stopped everywhere, including the campaign where it has not started spending.',
+  min: 'Stop only when the creative is in at least this many active campaigns, so 1 bad of 1 (100%) does not stop it at once. Set 1 to allow that.',
+  what: 'Ads with this creative — only the ads carrying it; the campaigns and other creatives keep running. Whole campaigns — every campaign where it runs, with everything in it.'
+};
+const rlTip = (k, label) => `<span class="rl-tipq" data-tip="${rlEsc(RL_FS_TIP[k])}">${label} <i class="rl-tipi">?</i></span>`;
+function rlFsSec(r) {
+  const f = { ...RL_FS_DEF, ...(r.fs || {}) };
+  return `<div class="rl-sec${rlSecShut('fs') ? ' is-shut' : ''}" data-sec="fs">
+      <h4 class="rl-sec-h" onclick="rlSecToggle(this)" title="Click to hide / show">Full stop</h4>
+      <label class="rl-ax is-fs"><input type="checkbox" id="rl-f-fs" ${f.on ? 'checked' : ''} onchange="rlFsFlip()">
+        ${rlTip('on', 'Stop the creative everywhere')}</label>
+      <div class="rl-form-bot rl-fs-box${f.on ? '' : ' hidden'}" id="rl-fs-box">
+        <label class="rl-f"><span class="rl-f-l">${rlTip('pct', 'Bad campaigns ≥ %')}</span>
+          <input class="rl-in is-num" id="rl-f-fs-pct" type="number" min="1" max="100" step="1" value="${rlEsc(f.pct)}"></label>
+        <label class="rl-f"><span class="rl-f-l">${rlTip('min', 'At least campaigns')}</span>
+          <input class="rl-in is-num" id="rl-f-fs-min" type="number" min="1" step="1" value="${rlEsc(f.min)}"></label>
+        <label class="rl-f"><span class="rl-f-l">${rlTip('what', 'What to stop')}</span>
+          <select class="rl-in" id="rl-f-fs-what">
+            <option value="ads" ${f.what !== 'campaigns' ? 'selected' : ''}>Ads with this creative</option>
+            <option value="campaigns" ${f.what === 'campaigns' ? 'selected' : ''}>Whole campaigns</option>
+          </select></label>
+      </div>
+    </div>`;
+}
+window.rlFsFlip = function () {
+  const on = !!document.getElementById('rl-f-fs')?.checked;
+  document.getElementById('rl-fs-box')?.classList.toggle('hidden', !on);
+};
+function rlFsFromForm(prev) {
+  const box = document.getElementById('rl-f-fs');
+  if (!box) return prev || null;          // розділу немає (не Ad) — лишаємо як було
+  const n = (id, lo, hi, d) => { const v = Number(document.getElementById(id)?.value); return Number.isFinite(v) && v >= lo && v <= hi ? v : d; };
+  return { on: !!box.checked,
+           pct: n('rl-f-fs-pct', 1, 100, RL_FS_DEF.pct),
+           min: Math.round(n('rl-f-fs-min', 1, 100000, RL_FS_DEF.min)),
+           what: document.getElementById('rl-f-fs-what')?.value === 'campaigns' ? 'campaigns' : 'ads' };
+}
+
 function rlBlank() {
   return { id: 'r' + Date.now().toString(36), name: '', on: true, dry: true,
            level: 'ad', match: 'all', minSpend: 10,
@@ -586,7 +649,7 @@ function rlForm(r, i) {
       <div class="rl-form-top">
         <input class="rl-in is-full" id="rl-f-name" placeholder="Rule name — e.g. Expensive link clicks" value="${rlEsc(r.name)}">
         <label class="rl-f"><span class="rl-f-l">Looks at</span>
-          <select class="rl-in" id="rl-f-level">
+          <select class="rl-in" id="rl-f-level" onchange="rlMatchFlip()">
             ${RL_LEVELS.map(l => `<option value="${l.k}" ${r.level === l.k ? 'selected' : ''}>${l.label}</option>`).join('')}
           </select></label>
         <label class="rl-f"><span class="rl-f-l">Conditions must</span>
@@ -602,6 +665,7 @@ function rlForm(r, i) {
       <div class="rl-conds" id="rl-conds">${r.when.map(cond).join('')}</div>
       <button type="button" class="rl-mini" onclick="rlCondAdd()">+ condition</button>
     </div>
+${r.level === 'ad' ? rlFsSec(r) : ''}
 
     <div class="rl-sec${rlSecShut('where') ? ' is-shut' : ''}" data-sec="where">
       <h4 class="rl-sec-h" onclick="rlSecToggle(this)" title="Click to hide / show">Where it applies</h4>
@@ -681,7 +745,8 @@ function rlFromForm() {
     crs: [...new Set([...document.querySelectorAll('#rl-f-crs .rl-cr')].map(x => x.dataset.v)
       .concat(String(document.querySelector('#rl-f-crs input')?.value || '').split(/[,;\n]+/))
       .map(x => String(x || '').trim()).filter(Boolean))],
-    when: conds
+    when: conds,
+    fs: rlFsFromForm((rlEdit >= 0 ? (rlRules[rlEdit] || {}) : {}).fs)
   };
 }
 

@@ -67,7 +67,7 @@ const CORS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS'
 };
 
-const FN_VERSION = 'rules-23';
+const FN_VERSION = 'rules-24';
 const GRAPH = 'https://graph.facebook.com/v21.0';
 const DEADLINE_MS = 110_000;
 const ADS_LIMIT = 500;      // стеля списку оголошень на кабінет
@@ -194,7 +194,11 @@ type Rule = {
   nameHas: string;     // спадок: порожньо — будь-яка назва
   geo: string[];       // порожньо — будь-яке гео
   crs: string[];       // креативи (ключі crKey); порожньо — будь-який
+  /* FULL STOP (лише для level 'ad'; null — вимкнено, як і було). Див.
+     «ФУЛ СТОП КРЕАТИВУ» нижче. */
+  fs: FullStop | null;
 };
+type FullStop = { pct: number; min: number; what: 'ads' | 'campaigns' };
 
 /* ═══════════ ПРАВИЛО ПІД КРЕАТИВ ═══════════
 
@@ -479,7 +483,15 @@ async function loadRules(base: string, hdr: Json, owner: string):
         geo: (Array.isArray(x.geo) ? x.geo : [])
           .map((g: unknown) => String(g).trim().toUpperCase())
           .filter((g: string) => /^[A-Z]{2}$/.test(g)),
-        crs: [...new Set((Array.isArray(x.crs) ? x.crs : []).map(crKey).filter(Boolean))]
+        crs: [...new Set((Array.isArray(x.crs) ? x.crs : []).map(crKey).filter(Boolean))],
+        /* Full stop живе лише в правилі на оголошення: «якщо воно
+           налаштоване на ad — додаємо нашу нову функцію, якщо ні — вона
+           не активна». Вимкнений перемикач — null, правило як і було. */
+        fs: String(x.level || 'ad') === 'ad' && x.fs && x.fs.on === true ? {
+          pct: ruleNum(x.fs.pct, 1, 100, 50),
+          min: Math.round(ruleNum(x.fs.min, 1, 100000, 3)),
+          what: String(x.fs.what) === 'campaigns' ? 'campaigns' : 'ads'
+        } : null
       });
     });
   });
@@ -640,6 +652,42 @@ function ruleHits(r: Rule, a: Agg): boolean {
   if (r.match === 'all') return res.every(x => x === true);
   return res.some(x => x === true);
 }
+
+/* ═══════════ ФУЛ СТОП КРЕАТИВУ ═══════════
+
+   «крутиться креатив KG_000 на 5 кабах по 10 компаній, тобто 50
+   компаній; якщо більше 50% (це можна задавати) — стопати цей креатив».
+   «мені не треба від спенда рахувати: навіть якщо 9 компаній дадуть
+   поганий результат, то в десятій, де креатив ще не почав крутитись,
+   але активний — одразу стоп».
+
+   Креатив — ключ назви оголошення (crKey), як скрізь у CRM. Збираємо
+   ВСІ активні оголошення з ним по всіх кабінетах власника правила й
+   складаємо їх по кампаніях: кампанія = (кабінет, кампанія).
+     • рахуються ВСІ такі кампанії, навіть без спенду;
+     • погана — та, де умови правила справджуються на сумі її оголошень
+       з цим креативом. Поріг спенду правила («Only from spend») тут не
+       діє — так просили. Але кампанія без жодного спенду поганою не
+       буває: їй ще нема чим. А «CPL > $6» при нулі лідів справджується,
+       лише коли спенду вже більше за $6 (див. condOk) — тож кампанія,
+       що щойно стартувала, креатив не валить;
+     • поганих ≥ pct% і кампаній ≥ min — гасимо креатив усюди: усі його
+       активні оголошення (what 'ads') або цілі кампанії ('campaigns').
+
+   Рішення — після обходу ВСІХ кабінетів, бо креатив живе в кількох.
+   Звітне правило (dry) лише пише «зупинив би», і не частіше раза на
+   добу на креатив — щоб не щочверть години. */
+function fsBad(r: Rule, a: Agg): boolean {
+  if (!(a.spend > 0)) return false;
+  const res = liveConds(r, a).map(c => condOk(c, a));
+  if (!res.length) return false;
+  return r.match === 'all' ? res.every(x => x === true) : res.some(x => x === true);
+}
+type FsCamp = { agg: Agg; account: string; campaign: string; campaignName: string };
+type FsAd = { e: Ent; account: string; token: string; owner: string; team: string;
+              cabName: string; browser: string };
+type FsPool = { rule: Rule; cr: string; name: string;
+                camps: Map<string, FsCamp>; ads: FsAd[] };
 
 /* ═══════════ ЩО ЗАРАЗ КРУТИТЬСЯ ═══════════ */
 
@@ -1556,6 +1604,134 @@ async function tgDead(base: string, hdr: Json,
   return sent + ' sent';
 }
 
+/* ═══════════ ФУЛ СТОП: РІШЕННЯ, ДІЯ, ЖУРНАЛ, TELEGRAM ═══════════ */
+
+const FS_DRY_EVERY_MS = 24 * 3600_000;
+
+async function fullStop(base: string, hdr: Json, pool: Map<string, FsPool>, hits: Hit[],
+                        deadAccs: string[], forceDry: boolean, notWalked: number,
+                        problems: string[]): Promise<Json[]> {
+  const out: Json[] = [];
+  if (!pool.size) return out;
+  const dead = new Set(deadAccs);
+  const tgToken = Deno.env.get('TG_BOT_TOKEN') || '';
+  let chats = new Map<string, string>();
+  if (tgToken && !forceDry) {
+    try {
+      const links = await pgGet(base, hdr, 'tg_links?select=user_id,chat_id&chat_id=not.is.null');
+      chats = new Map(links.map(l => [String(l.user_id), String(l.chat_id)]));
+    } catch (_e) { /* без зв'язки з Telegram — дія все одно відбудеться */ }
+  }
+  const already = new Set(hits.filter(h => !h.dry && h.ok).flatMap(h => [h.id]));
+
+  for (const p of pool.values()) {
+    const r = p.rule, f = r.fs as FullStop;
+    const camps = [...p.camps.values()].filter(c => !dead.has(c.account));
+    if (camps.length < f.min) continue;
+    const bad = camps.filter(c => fsBad(r, c.agg));
+    const pct = Math.round(bad.length * 1000 / camps.length) / 10;
+    if (pct < f.pct) continue;
+
+    const tot = aggZero();
+    camps.forEach(c => addAgg(tot, c.agg));
+    const owner = p.ads[0]?.owner || r.owner;
+    const team = p.ads[0]?.team || '';
+    const dry = forceDry || r.dry;
+    const ads = p.ads.filter(x => !dead.has(x.account));
+    const cabs = new Set(ads.map(x => x.account));
+
+    /* Звітне — не частіше раза на добу на креатив. Дивимось у журнал:
+       окремої таблиці під це не треба. */
+    if (dry && !forceDry) {
+      try {
+        const since = new Date(Date.now() - FS_DRY_EVERY_MS).toISOString();
+        const prior = await pgGet(base, hdr, 'fb_rule_log?select=id&level=eq.fullstop&dry=eq.true'
+          + '&rule_id=eq.' + encodeURIComponent(r.id) + '&entity_id=eq.' + encodeURIComponent(p.cr)
+          + '&at=gte.' + encodeURIComponent(since) + '&limit=1');
+        if (prior.length) continue;
+      } catch (_e) { /* немає журналу — краще написати двічі, ніж жодного */ }
+    }
+
+    const why = 'full stop: ' + bad.length + ' of ' + camps.length + ' campaigns bad (' + pct
+      + '%) ≥ ' + f.pct + '% · ' + whyHit(r, tot);
+    const mk = (x: FsAd, level: string, id: string, name: string, agg: Agg): Hit => ({
+      rule: r.id, ruleName: r.name, level, id, name, account: x.account,
+      campaignName: x.e.campaignName, campaign: x.e.campaign, owner: x.owner, team: x.team,
+      agg, dry, ok: false, error: '', acted: false, preview: forceDry, fromSnap: false,
+      why, minSpend: 0, geos: r.geo.slice(), geoIn: '', cabName: x.cabName, browser: x.browser,
+      conv: convPick(r, agg) });
+
+    const mine: { h: Hit; token: string }[] = [];
+    if (f.what === 'campaigns') {
+      const seenC = new Set<string>();
+      ads.forEach(x => {
+        const cid = x.e.campaign;
+        if (!cid || seenC.has(cid) || already.has(cid)) return;
+        seenC.add(cid);
+        const c = p.camps.get(x.account + '|' + cid);
+        mine.push({ h: mk(x, 'campaign', cid, x.e.campaignName || cid, c ? c.agg : x.e.agg), token: x.token });
+      });
+    } else {
+      ads.forEach(x => {
+        if (already.has(x.e.id) || already.has(x.e.campaign) || already.has(x.e.adset)) return;
+        mine.push({ h: mk(x, 'ad', x.e.id, x.e.name, x.e.agg), token: x.token });
+      });
+    }
+
+    if (!dry) {
+      const byTok = new Map<string, Hit[]>();
+      mine.forEach(m => { const l = byTok.get(m.token); if (l) l.push(m.h); else byTok.set(m.token, [m.h]); });
+      for (const [tok, list] of byTok) {
+        await pauseAll(tok, list);
+        const err = await markPaused(base, hdr, list);
+        if (err) problems.push('full stop ' + p.cr + ': ' + err);
+      }
+      mine.forEach(m => already.add(m.h.id));
+      const logErr = await logHits(base, hdr, mine.map(m => m.h));
+      if (logErr) problems.push('full stop log: ' + logErr);
+    }
+    const okN = mine.filter(m => m.h.ok).length;
+    const fails = mine.filter(m => !dry && !m.h.ok);
+
+    // Рядок про саме рішення — і для звіту, і для «раз на добу».
+    if (!forceDry) {
+      try {
+        await fetch(base + '/rest/v1/fb_rule_log', {
+          method: 'POST', headers: { ...hdr, Prefer: 'return=minimal' },
+          body: JSON.stringify([{ created_by: owner, team_name: team || null,
+            rule_id: r.id, rule_name: r.name, level: 'fullstop',
+            entity_id: p.cr, entity_name: p.name, account_id: null,
+            metrics: { ...tot, bad: bad.length, campaigns: camps.length, pct, limit: f.pct,
+                       cabinets: cabs.size, targets: mine.length, stopped: okN, what: f.what },
+            dry, ok: dry || !fails.length, error: fails.length ? fails[0].h.error : null }])
+        });
+      } catch (_e) { /* журнал не привід валити прогін */ }
+    }
+
+    const conv = convPick(r, tot);
+    const what = f.what === 'campaigns' ? 'campaigns' : 'ads';
+    const text = (dry ? '\u{1F9EA} FULL STOP (report only) · ' : '⛔ FULL STOP · ') + p.name + '\n'
+      + '\u{1F4CB} "' + r.name + '"' + (r.geo.length ? ' · \u{1F30D} ' + r.geo.join('/') : '') + '\n'
+      + 'Bad ' + bad.length + ' of ' + camps.length + ' campaigns (' + pct + '%) ≥ ' + f.pct + '%\n'
+      + '\u{1F4B8}' + money(tot.spend) + ' \u{1F5B1}' + tot.linkClicks
+      + ' \u{1F4F2}' + (conv === 'installs' ? tot.installs : tot.leads)
+      + (tot.regs ? ' \u{1F4DD}' + tot.regs : '') + (tot.purchases ? ' \u{1F4B0}' + tot.purchases : '') + '\n'
+      + '⚡' + whyHit(r, tot) + '\n'
+      + (dry ? 'Would stop ' + mine.length + ' ' + what + ' in ' + cabs.size + ' cabinet(s)'
+             : 'Stopped ' + okN + ' of ' + mine.length + ' ' + what + ' in ' + cabs.size + ' cabinet(s)')
+      + (fails.length ? '\n⚠ ' + fails.length + ' failed: ' + fails[0].h.error : '')
+      + (notWalked ? '\n⚠ ' + notWalked + ' token(s) were not reached this run — counted what was seen' : '')
+      + (dry ? '' : '\nTurning it back on is by hand only.');
+
+    let tg = forceDry ? 'preview — not sent' : 'not linked';
+    const chat = chats.get(owner);
+    if (!forceDry && chat && tgToken) tg = await tgPost(tgToken, chat, text);
+    out.push({ rule: r.name, creative: p.name, bad: bad.length, campaigns: camps.length, pct,
+               dry, targets: mine.length, stopped: okN, failed: fails.length, telegram: tg });
+  }
+  return out;
+}
+
 /* ═══════════ ВХІД ═══════════ */
 
 Deno.serve(async (req) => {
@@ -1610,6 +1786,8 @@ Deno.serve(async (req) => {
   const browsers = await browserMap(base, hdr);
   const problems: string[] = [];
   const hits: Hit[] = [];
+  // Full stop: креатив → кампанії й оголошення по всіх кабінетах.
+  const fsPool = new Map<string, FsPool>();
   let scanned = 0, cabinets = 0, stale = 0;
   /* Скільки кабінетів судили по живих числах, і по яких довелось
      повернутись до знімка. Друге — не дрібниця у звіті: саме воно
@@ -1876,6 +2054,31 @@ Deno.serve(async (req) => {
         });
       }
 
+      /* FULL STOP — лише збираємо; рішення після всіх кабінетів. Ті самі
+         фільтри, що й у самого правила (гео, назва, креативи, «своє
+         правило перебиває загальне»), тільки без порога спенду. */
+      for (const r of mine) {
+        if (!r.fs) continue;
+        const crs = r.crs || [];
+        (ads as Ent[]).forEach(e => {
+          if (!scopeOk(r, e)) return;
+          if (crs.length ? !crHit(crs, e.name) : (own.length && coveredByOwn(e))) return;
+          const cr = crKey(e.name);
+          if (!cr) return;
+          const k = r.id + '|' + cr;
+          let p = fsPool.get(k);
+          if (!p) { p = { rule: r, cr, name: e.name, camps: new Map(), ads: [] }; fsPool.set(k, p); }
+          const ck = account + '|' + (e.campaign || e.id);
+          let c = p.camps.get(ck);
+          if (!c) { c = { agg: aggZero(), account, campaign: e.campaign, campaignName: e.campaignName };
+                    p.camps.set(ck, c); }
+          addAgg(c.agg, e.agg);
+          p.ads.push({ e, account, token: String(t.token), owner: tokenOwner,
+                       team: String(a.team_name || t.team_name || ''), cabName: String(a.name || ''),
+                       browser: browserOf(browsers, tokenOwner, account, String(t.label || '')) });
+        });
+      }
+
       /* СЕРІЯ. Див. seriesCamps: три оголошення кампанії погашено без
          результату — гасимо кампанію, якщо й вона сама підпадає під те
          саме правило. */
@@ -1947,6 +2150,9 @@ Deno.serve(async (req) => {
     if (markErr) problems.push(t.label + ': ' + markErr);
   }
 
+  const fs = await fullStop(base, hdr, fsPool, hits, deaths.map(d => d.account),
+                            forceDry, tokens.length - walked.size, problems);
+
   /* Що зробили — по власниках, щоб слід про прогін ніс саме його
      числа, а не загальні по всіх. */
   hits.forEach(h => {
@@ -1998,6 +2204,7 @@ Deno.serve(async (req) => {
     log: logged ? (/fb_rule_log|does not exist|42P01/i.test(logged)
       ? 'no table yet — run FB_RULES.sql' : logged) : 'ok',
     telegram,
+    full_stop: fs,
     problems: problems.slice(0, 10)
   });
 });

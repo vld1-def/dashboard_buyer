@@ -7968,3 +7968,13 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
 .rl-sec.is-shut > .rl-sec-h::before { transform: rotate(-90deg); }
 .rl-sec-h[onclick]:hover { color: var(--text-main); }
 .rl-sec.is-shut > :not(.rl-sec-h) { display: none !important; }
+
+/* Підказка «?» при наведенні (Full stop у правилах). */
+.rl-tipi { display: inline-grid; place-items: center; width: 12px; height: 12px; border-radius: 50%; background: rgba(255,255,255,.08); color: var(--text-muted); font: 800 8px/1 Inter, sans-serif; font-style: normal; margin-left: 3px; vertical-align: 1px; }
+.rl-tipq { position: relative; cursor: help; }
+.rl-tipq:hover::after { content: attr(data-tip); position: absolute; left: 0; top: calc(100% + 6px); z-index: 60; width: 260px; padding: 8px 10px; border-radius: 10px; background: #1E1E24; border: 1px solid rgba(255,255,255,.12); color: #E9E9EC; font: 600 11px/1.45 Inter, sans-serif; letter-spacing: 0; text-transform: none; white-space: normal; box-shadow: 0 10px 30px rgba(0,0,0,.5); pointer-events: none; }
+.rl-fs-box { margin-top: 8px; }
+/* Full stop сам нічого не вимикає (це робить «Allowed to switch things off»),
+   тож увімкнений перемикач — акцентом, а не червоним «небезпечно». */
+.rl-ax.is-fs:has(input:checked) { border-color: rgba(139,92,246,.45); background: rgba(139,92,246,.08); color: var(--text-main); }
+.rl-ax.is-fs input { accent-color: var(--accent); }
