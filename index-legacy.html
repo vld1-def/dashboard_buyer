@@ -4623,23 +4623,7 @@ async function crDriveAll() {
   /* thumbnailLink — заради картинок у дереві оголошень. Той самий
      запит, те саме місце: Drive віддає посилання на мініатюру поруч
      із рештою полів, і окремого походу це не коштує. */
-  const fields = 'fields=' + encodeURIComponent(
-    'files(id,name,mimeType,webViewLink,thumbnailLink)');
-  const out = [];
-  const seen = new Set();
-  const grab = async (parentId) => {
-    const q = encodeURIComponent(`'${parentId}' in parents and trashed=false`);
-    const files = await _driveList(`q=${q}&${fields}&pageSize=300`);
-    files.forEach(f => {
-      if (f.mimeType === 'application/vnd.google-apps.folder') return;
-      if (seen.has(f.id)) return;
-      seen.add(f.id);
-      out.push(f);
-    });
-  };
-  await grab(teamDriveFolderId);
-  for (const sub of await driveSubfolders()) await grab(sub.id);
-  return out;
+  return driveWalkFiles('webViewLink,thumbnailLink');
 }
 
 /* Чи належить цей файл якомусь відомому креативу. Те саме правило, що
@@ -5754,12 +5738,14 @@ async function saveDriveFolder() {
   if (!id) { if (status) status.textContent = '⚠ Не схоже на лінк папки Google Drive.'; return; }
   await setTeamSetting('drive_folder', raw);
   teamDriveFolderId = id;
+  _driveTreeMemo = null; _driveSubfolders = null;
   if (status) status.textContent = `✓ Збережено для ${currentTeam} (ID: ${id.slice(0,12)}…)`;
 }
 
 async function loadDriveFolderSetting() {
   const raw = await getTeamSetting('drive_folder');
   teamDriveFolderId = parseDriveFolderId(raw);
+  _driveTreeMemo = null;
   const input = document.getElementById('drive-folder-input');
   if (input && raw) input.value = raw;
   const status = document.getElementById('drive-folder-status');
@@ -5785,6 +5771,97 @@ async function _driveList(params){
   const r = await fetch(url);
   if (!r.ok) throw new Error('Drive API ' + r.status);
   return (await r.json()).files || [];
+}
+
+/* ПАПКИ В ПАПКАХ — ЧИТАЄМО ВСЕ ДЕРЕВО.
+
+   «шукаєш папки по гео, наприклад KG; якщо в ній є ще папки — їх також
+   читай. Я сам перенесу руками туди крео, але хочу щоб ми їх читали».
+   Доти обхід ішов на один рівень: корінь і його підпапки. Креатив,
+   перенесений у «KG/Погані» чи «KG/Тест/Старі», для CRM зникав.
+
+   Тепер — обхід усього дерева: спершу всі папки (вширину), потім файли.
+   Щоб не платити запитом за кожну папку, файли тягнемо пачками батьків
+   («'a' in parents or 'b' in parents …») і з полем parents — так видно,
+   де саме лежить файл. Сторінки (nextPageToken) дочитуються: на 300
+   файлах у папці список раніше просто обривався.
+
+   folder — папка ПЕРШОГО рівня (вона ж гео: «KG»), як і було: від неї
+   залежить гео файлу всюди в CRM. path — повний шлях («KG / Погані»),
+   щоб було видно, куди креатив перенесли. */
+const DRIVE_FOLDER_MIME = 'application/vnd.google-apps.folder';
+async function _driveListAll(params) {
+  const out = [];
+  let tok = '';
+  for (let i = 0; i < 50; i++) {
+    const url = `https://www.googleapis.com/drive/v3/files?${params}${tok ? '&pageToken=' + encodeURIComponent(tok) : ''}&key=${_driveKey()}`;
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('Drive API ' + r.status);
+    const j = await r.json();
+    (j.files || []).forEach(f => out.push(f));
+    tok = j.nextPageToken || '';
+    if (!tok) break;
+  }
+  return out;
+}
+let _driveTreeMemo = null;
+/* Усі папки під коренем команди: id → { id, name, parent, top, path }. */
+function driveTree() {
+  if (_driveTreeMemo) return _driveTreeMemo;
+  _driveTreeMemo = (async () => {
+    const root = teamDriveFolderId;
+    const map = new Map();
+    if (!root) return map;
+    let level = [root];
+    for (let depth = 0; level.length && depth < 8; depth++) {
+      const next = [];
+      for (let i = 0; i < level.length; i += 30) {
+        const chunk = level.slice(i, i + 30);
+        const q = encodeURIComponent(`(${chunk.map(id => `'${id}' in parents`).join(' or ')}) and mimeType='${DRIVE_FOLDER_MIME}' and trashed=false`);
+        const got = await _driveListAll(`q=${q}&fields=${encodeURIComponent('nextPageToken,files(id,name,parents)')}&pageSize=1000`);
+        got.forEach(f => {
+          if (map.has(f.id) || f.id === root) return;
+          const par = (f.parents || []).find(p => p === root || map.has(p)) || root;
+          const up = map.get(par);
+          map.set(f.id, { id: f.id, name: f.name, parent: par,
+            top: up ? up.top : f.name, path: up ? up.path + ' / ' + f.name : f.name });
+          next.push(f.id);
+        });
+      }
+      level = next;
+    }
+    return map;
+  })().catch(e => { _driveTreeMemo = null; throw e; });
+  return _driveTreeMemo;
+}
+/* Папка й усі її вкладені — для пошуку креатива в гео-папці «KG» з
+   підпапками. */
+async function driveSubtree(folderId) {
+  const tree = await driveTree();
+  const ids = [folderId];
+  for (let i = 0; i < ids.length; i++) tree.forEach(f => { if (f.parent === ids[i]) ids.push(f.id); });
+  return ids;
+}
+/* Усі файли дерева (крім самих папок). fields — що ще потрібно з файлу.
+   Кожен файл з folder (перший рівень) і path (повний шлях). */
+async function driveWalkFiles(fieldList, extra) {
+  const root = teamDriveFolderId;
+  const tree = await driveTree();
+  const parents = [root, ...tree.keys()];
+  const fl = 'nextPageToken,files(' + [...new Set(String(fieldList).split(',').concat(['id', 'name', 'mimeType', 'parents']))].join(',') + ')';
+  const out = [], seen = new Set();
+  for (let i = 0; i < parents.length; i += 30) {
+    const chunk = parents.slice(i, i + 30);
+    const q = encodeURIComponent(`(${chunk.map(id => `'${id}' in parents`).join(' or ')}) and mimeType!='${DRIVE_FOLDER_MIME}' and trashed=false`);
+    (await _driveListAll(`q=${q}&fields=${encodeURIComponent(fl)}&pageSize=1000${extra || ''}`)).forEach(f => {
+      if (seen.has(f.id)) return;
+      seen.add(f.id);
+      const par = (f.parents || []).find(p => p === root || tree.has(p));
+      const node = par && par !== root ? tree.get(par) : null;
+      out.push({ ...f, folder: node ? node.top : '', path: node ? node.path : '' });
+    });
+  }
+  return out;
 }
 
 // Список підпапок папки команди (кешується один раз)
@@ -5842,6 +5919,16 @@ async function driveFindCreative(cid){
       const q = encodeURIComponent(`'${parentId}' in parents and name contains '${safe}' and trashed=false`);
       return _drivePickExact(await _driveList(`q=${q}&${fields}&pageSize=100`), cid);
     };
+    /* Кілька папок одним запитом — для гео-папки з усіма вкладеними. */
+    const searchIn = async (ids) => {
+      for (let i = 0; i < ids.length; i += 30) {
+        const chunk = ids.slice(i, i + 30);
+        const q = encodeURIComponent(`(${chunk.map(id => `'${id}' in parents`).join(' or ')}) and name contains '${safe}' and trashed=false`);
+        const f = _drivePickExact(await _driveList(`q=${q}&${fields}&pageSize=100`), cid);
+        if (f) return f;
+      }
+      return null;
+    };
 
     // Гео може бути будь-де в ID: KG_JS_674 або 496_DV_KG.
     // Тому зіставляємо токени ID з реальними назвами підпапок.
@@ -5850,7 +5937,7 @@ async function driveFindCreative(cid){
     const matched = subs.filter(f => tokens.includes(f.name.trim().toUpperCase()));
 
     // 1) підпапки, що збіглися з токеном (гео)
-    for (const f of matched) { file = await search(f.id); if (file) break; }
+    for (const f of matched) { file = await searchIn(await driveSubtree(f.id)); if (file) break; }
 
     // 2) корінь папки команди
     if (!file) file = await search(teamDriveFolderId);
@@ -5858,11 +5945,11 @@ async function driveFindCreative(cid){
     // 3) решта підпапок (глобальний пошук по Drive з API-ключем не працює,
     //    тому обходимо папки явно)
     if (!file) {
-      for (const f of subs) {
-        if (matched.includes(f)) continue;
-        file = await search(f.id);
-        if (file) break;
-      }
+      /* Решта дерева, з усіма вкладеними папками, пачками. */
+      const tree = await driveTree();
+      const skip = new Set();
+      for (const f of matched) (await driveSubtree(f.id)).forEach(id => skip.add(id));
+      file = await searchIn([...tree.keys()].filter(id => !skip.has(id)));
     }
   } catch(e) { console.warn('Drive find:', e.message); }
   _driveFileCache[cid] = file;

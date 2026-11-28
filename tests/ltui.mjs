@@ -268,12 +268,23 @@ ok('для мови — лише відео, і стає саме цій мов�
    завантаження, ключ Drive іде в запуск. */
 const gd = await page.evaluate(async () => {
   window.teamDriveFolderId = 'ROOT'; try { teamDriveFolderId = 'ROOT'; } catch (e) {}
-  window._driveList = async q => decodeURIComponent(q).includes("'ROOT'")
-    ? [{ id: 'f1', name: 'KG_JS_549.mp4', mimeType: 'video/mp4', size: '3000000' }, { id: 'doc', name: 'notes.docx', mimeType: 'application/msword' }]
-    : [{ id: 'f2', name: 'banner.jpg', mimeType: 'image/jpeg', size: '200000' }];
-  window.driveSubfolders = async () => [{ id: 'SUB', name: 'KG' }];
+  /* Фейковий Drive для driveTree / driveWalkFiles: дерево папок FOLDERS
+     ({id,name,parent}) і файли FILES ({…, parent}). Відповідає на ті
+     самі запити, що й справжній: «'a' in parents or …» + фільтр mimeType. */
+  window.__fakeDrive = (FOLDERS, FILES) => async (params) => {
+    const q = decodeURIComponent(String(params));
+    const ids = [...q.matchAll(/'([^']+)'\s+in\s+parents/g)].map(m => m[1]);
+    if (/mimeType='application\/vnd\.google-apps\.folder'/.test(q))
+      return FOLDERS.filter(f => ids.includes(f.parent)).map(f => ({ id: f.id, name: f.name, parents: [f.parent], mimeType: 'application/vnd.google-apps.folder' }));
+    return FILES.filter(f => ids.includes(f.parent)).map(f => ({ ...f, parents: [f.parent] }));
+  };
+  window._driveListAll = window.__fakeDrive([{ id: 'SUB', name: 'KG', parent: 'ROOT' }, { id: 'SUB2', name: 'Старі', parent: 'SUB' }], [
+    { id: 'f1', name: 'KG_JS_549.mp4', mimeType: 'video/mp4', size: '3000000', parent: 'ROOT' },
+    { id: 'doc', name: 'notes.docx', mimeType: 'application/msword', parent: 'ROOT' },
+    { id: 'f2', name: 'banner.jpg', mimeType: 'image/jpeg', size: '200000', parent: 'SUB' },
+    { id: 'f3', name: 'old.mp4', mimeType: 'video/mp4', size: '100', parent: 'SUB2' }]);
   window._driveKey = () => 'KEY9';
-  try { _driveList = window._driveList; driveSubfolders = window.driveSubfolders; _driveKey = window._driveKey; } catch (e) {}
+  try { _driveKey = window._driveKey; _driveTreeMemo = null; } catch (e) {}
   lcDrive = null; lcSrc = 'drive';
   ltRows[0].spec.ads = [{ id: 'a1', name: 'KG_1', adset_id: 's1', creative: {} }];
   ltOpen(1); ltCur.picked = new Set(['222']); ltCur.pagesOf = { '222': [] }; ltRes = { '222': { checks: [] } };
@@ -282,15 +293,18 @@ const gd = await page.evaluate(async () => {
   await new Promise(r => setTimeout(r, 150));
   const tiles = [...document.querySelectorAll('#lc-modal .lc-tile .lc-name')].map(x => x.innerText);
   const folder = (document.querySelector('#lc-modal .lc-folder') || {}).innerText || '';
+  const folders = [...document.querySelectorAll('#lc-modal .lc-folder')].map(x => x.innerText);
   lcDriveChoose('f1');
   const media = JSON.parse(JSON.stringify(ltCur.spec.ads[0].media));
   __calls.length = 0;
   await ltLaunch();
   const call = __calls.find(c => !c.check) || {};
-  return { tiles, folder, media, key: call.drive_key, sentMedia: call.spec && call.spec.ads[0].media };
+  return { tiles, folder, folders, media, key: call.drive_key, sentMedia: call.spec && call.spec.ads[0].media };
 });
-ok('вкладка Google Drive: відео й картинки папки та підпапок, без документів', gd.tiles.join() === 'KG_JS_549.mp4,banner.jpg', gd.tiles);
-ok('назва підпапки (гео) на прев\'ю', gd.folder === 'KG', gd.folder);
+ok('вкладка Google Drive: відео й картинки папки та підпапок (і вкладених), без документів',
+  gd.tiles.slice().sort().join() === 'KG_JS_549.mp4,banner.jpg,old.mp4', gd.tiles);
+ok('назва підпапки (гео) на прев\'ю, у вкладеної — повний шлях',
+  gd.folders.includes('KG') && gd.folders.includes('KG / СТАРІ') || gd.folders.includes('KG / Старі'), gd.folders);
 ok('вибір з Drive ставить файл Drive на оголошення, без завантаження', gd.media.drive_id === 'f1' && gd.media.kind === 'video' && !gd.media.path, gd.media);
 ok('у запуск ідуть файл Drive і ключ Drive', gd.key === 'KEY9' && gd.sentMedia && gd.sentMedia.drive_id === 'f1', gd);
 

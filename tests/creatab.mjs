@@ -47,7 +47,9 @@ const DRIVE = [
   // гео тільки в папці
   { id: 'd3', name: 'promo-final.mp4', folder: 'UZ', webViewLink: 'https://drive.test/d3' },
   // уже лився — у таблиці мусить бути ОДИН рядок, а не два
-  { id: 'd4', name: 'KG_JS_674.mp4', folder: 'KG', webViewLink: 'https://drive.test/d4' }
+  { id: 'd4', name: 'KG_JS_674.mp4', folder: 'KG', webViewLink: 'https://drive.test/d4' },
+  // перенесений руками в підпапку «KG / Погані» — читається так само
+  { id: 'd5', name: 'KG_JS_800.mp4', folder: 'KG', sub: 1, webViewLink: 'https://drive.test/d5' }
 ];
 
 await page.evaluate(([cr, dr]) => {
@@ -55,13 +57,22 @@ await page.evaluate(([cr, dr]) => {
   creativesRawData = cr; window.creativesRawData = cr;
   // Drive підміняємо на рівні двох функцій, якими модуль і ходить.
   teamDriveFolderId = 'ROOT';
-  window.driveSubfolders = async () => [...new Set(dr.map(f => f.folder))]
-    .filter(Boolean).map(n => ({ id: 'F_' + n, name: n }));
-  window._driveList = async q => {
-    const m = /'([^']+)'\s+in\s+parents/.exec(decodeURIComponent(q));
-    const parent = m ? m[1] : '';
-    return dr.filter(f => 'F_' + f.folder === parent);
+  /* Фейковий Drive для driveTree / driveWalkFiles: дерево папок FOLDERS
+     ({id,name,parent}) і файли FILES ({…, parent}). Відповідає на ті
+     самі запити, що й справжній: «'a' in parents or …» + фільтр mimeType. */
+  window.__fakeDrive = (FOLDERS, FILES) => async (params) => {
+    const q = decodeURIComponent(String(params));
+    const ids = [...q.matchAll(/'([^']+)'\s+in\s+parents/g)].map(m => m[1]);
+    if (/mimeType='application\/vnd\.google-apps\.folder'/.test(q))
+      return FOLDERS.filter(f => ids.includes(f.parent)).map(f => ({ id: f.id, name: f.name, parents: [f.parent], mimeType: 'application/vnd.google-apps.folder' }));
+    return FILES.filter(f => ids.includes(f.parent)).map(f => ({ ...f, parents: [f.parent] }));
   };
+  const folders = [...new Set(dr.map(f => f.folder))].filter(Boolean).map(n => ({ id: 'F_' + n, name: n, parent: 'ROOT' }));
+  /* Папка в папці: «KG / Погані» — файл звідти теж мусить читатись. */
+  folders.push({ id: 'F_KG_BAD', name: 'Погані', parent: 'F_KG' });
+  const files = dr.map(f => ({ ...f, mimeType: 'video/mp4', parent: f.sub ? 'F_KG_BAD' : 'F_' + f.folder }));
+  window._driveListAll = window.__fakeDrive(folders, files);
+  _driveTreeMemo = null;
   navGo('sheets');
   sheetsPick('cre');
 }, [CR, DRIVE]);
@@ -104,6 +115,20 @@ ok('депів немає — CPA прочерк, а не нуль',
 ok('файл із Drive без статистики — рядок зі спендом 0',
   find(r1, 'KG_JS_700', 'KG')[2] === '$0', find(r1, 'KG_JS_700', 'KG'));
 ok('гео для нього взяте з імені', !!find(r1, 'KG_JS_700', 'KG'));
+const found = await page.evaluate(async () => {
+  /* Пошук прев'ю креатива — той самий фейковий Drive, з «name contains». */
+  window._driveList = async q => {
+    const t = (/name contains '([^']+)'/.exec(decodeURIComponent(q)) || [])[1] || '';
+    return (await window._driveListAll(q)).filter(f => !t || f.name.includes(t));
+  };
+  window.driveSubfolders = async () => [{ id: 'F_KG', name: 'KG' }, { id: 'F_UZ', name: 'UZ' }];
+  try { _driveList = window._driveList; driveSubfolders = window.driveSubfolders; } catch (e) {}
+  const f = await driveFindCreative('KG_JS_800');
+  return f ? f.id : null;
+});
+ok('прев\'ю креатива знаходиться і в «KG / Погані»', found === 'd5', found);
+ok('файл із папки в папці («KG / Погані») теж у таблиці, з гео KG',
+  !!find(r1, 'KG_JS_800', 'KG'), r1.map(r => r[0] + '|' + r[1]));
 ok('без гео в імені — беремо назву папки', !!find(r1, 'promo-final', 'UZ'), r1);
 ok('крео, яке вже лилось, не дублюється файлом із Drive',
   r1.filter(r => r[0].startsWith('KG_JS_674') && r[1].startsWith('KG')).length === 1, r1);

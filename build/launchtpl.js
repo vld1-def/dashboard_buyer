@@ -927,20 +927,13 @@ const lcDriveOn = () => typeof teamDriveFolderId !== 'undefined' && !!teamDriveF
 async function lcDriveLoad(force) {
   if (lcDrive && !force) return;
   lcDriveErr = '';
+  if (force && typeof _driveTreeMemo !== 'undefined') _driveTreeMemo = null;   // «оновити» — і нові папки теж
   try {
-    const fields = 'fields=' + encodeURIComponent('files(id,name,mimeType,thumbnailLink,size,modifiedTime)');
-    const out = [], seen = new Set();
-    const grab = async (pid, folder) => {
-      const q = encodeURIComponent(`'${pid}' in parents and trashed=false`);
-      (await _driveList(`q=${q}&${fields}&pageSize=500&orderBy=modifiedTime desc`)).forEach(f => {
-        if (seen.has(f.id) || !/^(video|image)\//.test(f.mimeType || '')) return;
-        seen.add(f.id);
-        out.push({ ...f, folder });
-      });
-    };
-    await grab(teamDriveFolderId, '');
-    for (const sub of await driveSubfolders()) await grab(sub.id, sub.name);
-    lcDrive = out;
+    /* Усе дерево, з папками в папках: креатив, перенесений руками в
+       «KG / Погані», лишається в бібліотеці (з підписом шляху). */
+    const all = await driveWalkFiles('thumbnailLink,size,modifiedTime');
+    lcDrive = all.filter(f => /^(video|image)\//.test(f.mimeType || ''))
+      .sort((x, y) => String(y.modifiedTime || '').localeCompare(String(x.modifiedTime || '')));
   } catch (e) { lcDrive = []; lcDriveErr = e.message || 'Google Drive error'; }
 }
 
@@ -1055,7 +1048,7 @@ function lcDriveTile(f) {
     <div class="lc-prev"><img src="${ltEsc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">
       <span class="lc-noprev">${kind === 'video' ? '▶' : '▣'}</span>
       <span class="lc-kind">${kind === 'video' ? '▶ video' : 'image'}</span>
-      ${f.folder ? `<span class="lc-folder">${ltEsc(f.folder)}</span>` : ''}
+      ${f.folder ? `<span class="lc-folder" title="${ltEsc(f.path || f.folder)}">${ltEsc(f.path || f.folder)}</span>` : ''}
       ${lcPlayIco(kind)}
       ${lcPick ? `<button type="button" class="lc-eye" title="Preview" onclick="event.stopPropagation();lcViewDrive('${fid}')">${LC_EYE}</button>` : ''}</div>
     <div class="lc-meta">
@@ -1302,7 +1295,7 @@ function lcPaintDrive(card) {
   const rows = all.filter(f => (!kind || f.mimeType.startsWith(kind + '/'))
     && (!lcCa || !lcTag || lcTagsOf(f.name).includes(lcTag))
     && (!lcCa || !lcGeo || lcGeoOf(f) === lcGeo)
-    && (!q || (f.name + ' ' + (f.folder || '') + ' ' + (lcCa ? lcTagsOf(f.name).join(' ') : '')).toLowerCase().includes(q)));
+    && (!q || (f.name + ' ' + (f.path || f.folder || '') + ' ' + (lcCa ? lcTagsOf(f.name).join(' ') : '')).toLowerCase().includes(q)));
   const tags = lcCa ? lcTagList() : [];
   const geos = lcCa ? lcGeoList() : [];
   const fOn = !!(lcTag || lcGeo);

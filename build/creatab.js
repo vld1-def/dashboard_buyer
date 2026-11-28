@@ -72,21 +72,10 @@ function ctGeoOf(fileName, folder) {
 async function ctDriveScan() {
   if (typeof teamDriveFolderId === 'undefined' || !teamDriveFolderId)
     throw new Error('not configured');
-  const fields = 'fields=' + encodeURIComponent('files(id,name,mimeType,webViewLink)');
-  const out = [];
-  const seen = new Set();
-  const grab = async (parentId, folder) => {
-    const q = encodeURIComponent(`'${parentId}' in parents and trashed=false`);
-    (await _driveList(`q=${q}&${fields}&pageSize=300`)).forEach(f => {
-      if (f.mimeType === 'application/vnd.google-apps.folder') return;
-      if (seen.has(f.id)) return;
-      seen.add(f.id);
-      out.push({ id: f.id, name: f.name, url: f.webViewLink || '', folder });
-    });
-  };
-  await grab(teamDriveFolderId, '');
-  for (const sub of await driveSubfolders()) await grab(sub.id, sub.name);
-  return out;
+  /* Усе дерево, з папками в папках (driveWalkFiles): folder — гео-папка
+     першого рівня, path — повний шлях. */
+  return (await driveWalkFiles('webViewLink'))
+    .map(f => ({ id: f.id, name: f.name, url: f.webViewLink || '', folder: f.folder, path: f.path }));
 }
 
 /* Рядки таблиці. Ключ — КРЕАТИВ + ГЕО: те саме крео в двох гео це два
