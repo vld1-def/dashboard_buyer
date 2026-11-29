@@ -62,6 +62,13 @@ await shot('01b-dash', null, ['#milestone-container', '#kpi-row', '#chart-main-c
 await shot('02-heatmap', () => navGo('heatmap'));
 await shot('03-creatives', () => navGo('creatives'), ['#creative-search', '#cr-date-btn', '.cr-filters', '.cr-queue-box', '#cr-cold', '#cr-lib']);
 await shot('03b-cr-head', null, ['#creative-search', '#cr-date-btn', '.cr-filters', '.cr-queue-box', '#cr-cold', '#cr-lib'], { sel: '#creative-analyzer-section > div:first-child', pad: 46 });
+/* Рядок списку й картка обраного креативу — «за кожну кнопочку». */
+await shot('03c-cr-row', () => { const r = document.querySelector('#creative-list-sidebar > div'); if (r) r.click(); },
+  ['#creative-list-sidebar > div:nth-child(2) button[onclick^="crToggleStar"]', '#creative-list-sidebar > div:nth-child(2) .cr-q-btn',
+   '#creative-list-sidebar > div:nth-child(2) span.truncate', '#creative-list-sidebar > div:nth-child(2) span.opacity-60',
+   '#creative-list-sidebar > div:nth-child(2) .cr-uq-btn'], { sel: '#creative-list-sidebar > div:nth-child(2)', pad: 36 });
+await shot('03d-cr-card', null, ['#cr-star-toggle', '#stats-scope-label', '.cr-uq-head', '#cr-fmt-btns', '#cr-tag-input', '#cr-metrics', '#cr-geo-flags', '#cr-tabs'],
+  { sel: '#creative-stats-card', pad: 16 });
 await shot('05-domains', () => navGo('domains'));
 await shot('06-expenses', () => navGo('expenses'));
 await shot('07-posts', () => navGo('posts'));
@@ -79,6 +86,21 @@ await page.keyboard.press('Escape');
 await shot('16-uniq', () => { document.querySelectorAll('[id$="-modal"]').forEach(m => m.classList.add('hidden')); openUniqModal(); });
 await page.keyboard.press('Escape');
 await page.evaluate(() => document.querySelectorAll('[id$="-modal"]').forEach(m => m.classList.add('hidden')));
+await shot('19-tasks', () => { navGo(''); document.querySelectorAll('[id$="-modal"]').forEach(m => m.classList.add('hidden'));
+  taskData = [
+    { id: 't1', text: 'Перезалити KG_JS_674 у три кабінети', status: 'Not in progress', priority: 'High', created_at: new Date().toISOString(), remind_at: new Date(Date.now() + 3 * 3600e3).toISOString() },
+    { id: 't2', text: 'Перевірити домени TJ після бану', status: 'In progress', priority: 'Medium', created_at: new Date().toISOString(), remind_at: new Date(Date.now() - 3600e3).toISOString(), reminded_at: new Date().toISOString() },
+    { id: 't3', text: 'Звіт по UZ за тиждень', status: 'Not in progress', priority: 'Low', created_at: new Date().toISOString() }];
+  window.refreshTasks = () => renderTasks('All');
+  document.getElementById('task-modal').classList.remove('hidden'); renderTasks('All');
+  ['count-new', 'count-process', 'count-done', 'count-all'].forEach((id, i) => { const e = document.getElementById(id); if (e) e.textContent = [2, 1, 0, 3][i]; });
+  const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(10, 0, 0, 0);
+  const p = n => String(n).padStart(2, '0');
+  document.getElementById('new-task-remind').value = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T10:00'; tkBellPaint('new-task-remind');
+  openTimeCal(document.getElementById('new-task-remind'), document.getElementById('new-task-bell')); },
+  ['#new-task-input', '#new-task-priority', '#new-task-bell', '#glass-cal .gc-time', '#glass-cal [data-act="set"]', '#tab-all', '#task-list-container .tk-badge'],
+  { sel: 'union:#task-modal > div, #glass-cal', pad: 14 });
+await page.evaluate(() => { document.querySelector('#glass-cal')?.classList.remove('open'); document.getElementById('task-modal')?.classList.add('hidden'); });
 await shot('18-dock', () => navGo(''), ['#app-dock button', '#app-dock [title="Select Month"]', '#app-dock [title="Performance Summary"]', '#app-dock [title="Gallery"]', '#app-dock [title="Daily Reports"]', '#app-dock [title="Mission Center"]', '#app-dock [title="Quick Links"]', '#app-dock [title="Bonus Calculator"]', '#app-dock [title="Files"]', '#app-dock [title="Texts"]', '#app-dock [title="Apps"]', '#app-dock [title="Uniqueizer"]', '#app-dock [title="Accounts"]', '#app-dock [title="Local time by geo"]', '#app-dock [title="DB Logs"]', '#app-dock [title="Geo Compare"]', '#app-dock [title="Data Check (Keitaro)"]', '#app-dock [title="Settings"]', '#app-dock [title="Log out"]', '#app-dock [title="Add data"]', '#app-dock']);
 
 
