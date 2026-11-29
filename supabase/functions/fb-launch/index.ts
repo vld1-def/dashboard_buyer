@@ -61,7 +61,7 @@ const CORS = {
 };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-const FN_VERSION = '2026-11-29.11';
+const FN_VERSION = '2026-11-29.12';
 const DEADLINE_MS = 120_000;
 const MAX_ADSETS = 20;
 const MAX_ADS = 60;
@@ -292,7 +292,7 @@ async function preflight(spec: Json, T: { token: string; currency: string; statu
   /* {pixel} в URL-параметрах апочного шаблону: «ще тут макроса треба акк і
      піксель». В адсеті апки пікселя нема, тож беремо список пікселів
      кабінета й підставляємо вибраний (або перший). */
-  const pxMacro = /\{pixel\}/i.test(JSON.stringify((spec.ads || []).map((d: Json) => [d.url_tags, d.creative?.url_tags])));
+  const pxMacro = /(^|[^{])\{pixel\}(?!\})/i.test(JSON.stringify(spec.ads || []));
   if (!pixels.length && pxMacro) {
     const own = await listIds('/act_' + tgt + '/adspixels', T.token);
     if (own) {
@@ -964,7 +964,16 @@ Deno.serve(async (req) => {
         }
         /* {acc} і {pixel} у URL-параметрах — ID цього кабінета й піксель
            адсета (вже підмінений на піксель кабінета, якщо треба). */
-        if (cr.url_tags) cr = { ...cr, url_tags: fillTags(String(cr.url_tags), String(ad.adset_id || '')) };
+        /* «для пва шаблонів треба»: у PWA макроси пишуть і просто в посилання
+           (website URL, link_urls мовного креатива) — тому підставляємо
+           {acc}/{pixel} по всьому креативу, а не лише в URL-параметрах.
+           Подвійні {{…}} — макроси самого Facebook, їх не чіпаємо. */
+        { const raw = JSON.stringify(cr);
+          if (/(^|[^{])\{(acc|pixel)\}(?!\})/i.test(raw)) {
+            const setKey = String(ad.adset_id || '');
+            cr = JSON.parse(raw.replace(/(^|[^{])\{(acc|pixel)\}(?!\})/gi, (_m: string, pre: string, k: string) =>
+              pre + fillTags('{' + k.toLowerCase() + '}', setKey)));
+          } }
         /* MULTI-ADVERTISER ADS — ВИМКНЕНО. «галочки, що я казав, не знялись».
            В Ads Manager ця галочка за замовчуванням стоїть; через API її
            знімає contextual_multi_ads.enroll_status = OPT_OUT на креативі.

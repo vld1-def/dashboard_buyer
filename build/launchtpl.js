@@ -389,7 +389,7 @@ const LT_EVENTS = ['PURCHASE', 'COMPLETE_REGISTRATION', 'ADD_PAYMENT_INFO', 'INI
 function ltNeedPx() {
   const sp = ltCur.spec || {};
   return (sp.adsets || []).some(a => a.promoted_object && a.promoted_object.pixel_id)
-    || /\{pixel\}/i.test(JSON.stringify((sp.ads || []).map(d => [d.url_tags, (d.creative || {}).url_tags])));
+    || /(^|[^{])\{pixel\}(?!\})/i.test(JSON.stringify(sp.ads || []));
 }
 function ltPvAdsetRow(id) {
   const apps = (ltCur.appsOf || {})[id] || [], pixels = (ltCur.pixelsOf || {})[id] || [];
@@ -1194,7 +1194,7 @@ function ltMediaBlock(d, i, total) {
     <div class="lt-ed-fields"${lang ? ' hidden' : ''}>
       <label class="is-wide"><span>Text</span><input class="lt-ed-in" value="${ltEsc(m.text || '')}" oninput="ltMd(${i}).text=this.value"></label>
       <label><span>Headline</span><input class="lt-ed-in" value="${ltEsc(m.title || '')}" oninput="ltMd(${i}).title=this.value"></label>
-      <label class="is-wide"><span>Link</span><input class="lt-ed-in" value="${ltEsc(m.link || '')}" oninput="ltMd(${i}).link=this.value.trim()" placeholder="https://"></label>
+      <label class="is-wide" title="{acc} — the cabinet ID, {pixel} — the pixel of the ad set. Filled in at launch, like in URL parameters."><span>Link <i class="lt-ut-h">{acc} {pixel}</i></span><input class="lt-ed-in" value="${ltEsc(m.link || '')}" oninput="ltMd(${i}).link=this.value.trim()" placeholder="https://pwa.example/?acc={acc}&px={pixel}"></label>
       <label><span>Button</span><select class="lt-ed-in" onchange="ltMd(${i}).cta=this.value">${(LT_CTA.includes(m.cta) || !m.cta ? LT_CTA : [m.cta, ...LT_CTA]).map(c =>
         `<option value="${c}"${(m.cta || 'LEARN_MORE') === c ? ' selected' : ''}>${c.replace(/_/g, ' ').toLowerCase()}</option>`).join('')}</select></label>
     </div>
