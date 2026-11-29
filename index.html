@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 28.11 20:44">
+  <meta name="build" content="build 29.11 01:25">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9346,7 +9346,7 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 28.11 20:44</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 01:25</div>
     </div>
   </aside>
 
@@ -15129,9 +15129,8 @@ async function _driveList(params){
    перенесений у «KG/Погані» чи «KG/Тест/Старі», для CRM зникав.
 
    Тепер — обхід усього дерева: спершу всі папки (вширину), потім файли.
-   Щоб не платити запитом за кожну папку, файли тягнемо пачками батьків
-   («'a' in parents or 'b' in parents …») і з полем parents — так видно,
-   де саме лежить файл. Сторінки (nextPageToken) дочитуються: на 300
+   Запит на папку (пачки «or» Drive з публічним ключем не пускає — 403),
+   паралельно по кілька. Сторінки (nextPageToken) дочитуються: на 300
    файлах у папці список раніше просто обривався.
 
    folder — папка ПЕРШОГО рівня (вона ж гео: «KG»), як і було: від неї
@@ -15153,6 +15152,18 @@ async function _driveListAll(params) {
   return out;
 }
 let _driveTreeMemo = null;
+/* ПО ОДНІЙ ПАПЦІ НА ЗАПИТ — інакше 403.
+   Пробували пачкою («'a' in parents or 'b' in parents …») — з публічним
+   ключем Drive на такий запит відповідає 403 insufficientFilePermissions,
+   навіть коли кожна папка окремо читається. Тому — окремі запити, але
+   паралельно (DRIVE_PAR за раз): 13 папок і ~430 файлів — близько секунди. */
+const DRIVE_PAR = 6;
+async function _drivePool(items, fn) {
+  const out = []; let i = 0;
+  const run = async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k]); } };
+  await Promise.all(Array.from({ length: Math.min(DRIVE_PAR, items.length) }, run));
+  return out;
+}
 /* All папки під коренем команди: id → { id, name, parent, top, path }. */
 function driveTree() {
   if (_driveTreeMemo) return _driveTreeMemo;
@@ -15163,19 +15174,17 @@ function driveTree() {
     let level = [root];
     for (let depth = 0; level.length && depth < 8; depth++) {
       const next = [];
-      for (let i = 0; i < level.length; i += 30) {
-        const chunk = level.slice(i, i + 30);
-        const q = encodeURIComponent(`(${chunk.map(id => `'${id}' in parents`).join(' or ')}) and mimeType='${DRIVE_FOLDER_MIME}' and trashed=false`);
-        const got = await _driveListAll(`q=${q}&fields=${encodeURIComponent('nextPageToken,files(id,name,parents)')}&pageSize=1000`);
+      await _drivePool(level, async (pid) => {
+        const q = encodeURIComponent(`'${pid}' in parents and mimeType='${DRIVE_FOLDER_MIME}' and trashed=false`);
+        const got = await _driveListAll(`q=${q}&fields=${encodeURIComponent('nextPageToken,files(id,name)')}&pageSize=1000`);
+        const up = map.get(pid);
         got.forEach(f => {
           if (map.has(f.id) || f.id === root) return;
-          const par = (f.parents || []).find(p => p === root || map.has(p)) || root;
-          const up = map.get(par);
-          map.set(f.id, { id: f.id, name: f.name, parent: par,
+          map.set(f.id, { id: f.id, name: f.name, parent: pid,
             top: up ? up.top : f.name, path: up ? up.path + ' / ' + f.name : f.name });
           next.push(f.id);
         });
-      }
+      });
       level = next;
     }
     return map;
@@ -15190,25 +15199,24 @@ async function driveSubtree(folderId) {
   for (let i = 0; i < ids.length; i++) tree.forEach(f => { if (f.parent === ids[i]) ids.push(f.id); });
   return ids;
 }
-/* All файли дерева (крім самих папок). fields — що ще потрібно з файлу.
-   Кожен файл з folder (перший рівень) і path (повний шлях). */
+/* All файли дерева (крім самих папок). fieldList — що ще потрібно з
+   файлу. Кожен файл з folder (перший рівень) і path (повний шлях). */
 async function driveWalkFiles(fieldList, extra) {
   const root = teamDriveFolderId;
   const tree = await driveTree();
   const parents = [root, ...tree.keys()];
-  const fl = 'nextPageToken,files(' + [...new Set(String(fieldList).split(',').concat(['id', 'name', 'mimeType', 'parents']))].join(',') + ')';
+  const fl = 'nextPageToken,files(' + [...new Set(String(fieldList).split(',').concat(['id', 'name', 'mimeType']))].filter(Boolean).join(',') + ')';
   const out = [], seen = new Set();
-  for (let i = 0; i < parents.length; i += 30) {
-    const chunk = parents.slice(i, i + 30);
-    const q = encodeURIComponent(`(${chunk.map(id => `'${id}' in parents`).join(' or ')}) and mimeType!='${DRIVE_FOLDER_MIME}' and trashed=false`);
-    (await _driveListAll(`q=${q}&fields=${encodeURIComponent(fl)}&pageSize=1000${extra || ''}`)).forEach(f => {
-      if (seen.has(f.id)) return;
-      seen.add(f.id);
-      const par = (f.parents || []).find(p => p === root || tree.has(p));
-      const node = par && par !== root ? tree.get(par) : null;
-      out.push({ ...f, folder: node ? node.top : '', path: node ? node.path : '' });
-    });
-  }
+  const lists = await _drivePool(parents, async (pid) => {
+    const q = encodeURIComponent(`'${pid}' in parents and mimeType!='${DRIVE_FOLDER_MIME}' and trashed=false`);
+    return (await _driveListAll(`q=${q}&fields=${encodeURIComponent(fl)}&pageSize=1000${extra || ''}`)).map(f => ({ f, pid }));
+  });
+  lists.flat().forEach(({ f, pid }) => {
+    if (seen.has(f.id)) return;
+    seen.add(f.id);
+    const node = pid !== root ? tree.get(pid) : null;
+    out.push({ ...f, folder: node ? node.top : '', path: node ? node.path : '' });
+  });
   return out;
 }
 
@@ -15267,15 +15275,11 @@ async function driveFindCreative(cid){
       const q = encodeURIComponent(`'${parentId}' in parents and name contains '${safe}' and trashed=false`);
       return _drivePickExact(await _driveList(`q=${q}&${fields}&pageSize=100`), cid);
     };
-    /* Кілька папок одним запитом — для гео-папки з усіма вкладеними. */
+        /* Кожна папка — своїм запитом (пачка «or» дає 403 з публічним
+       ключем), паралельно; перший знайдений у порядку списку. */
     const searchIn = async (ids) => {
-      for (let i = 0; i < ids.length; i += 30) {
-        const chunk = ids.slice(i, i + 30);
-        const q = encodeURIComponent(`(${chunk.map(id => `'${id}' in parents`).join(' or ')}) and name contains '${safe}' and trashed=false`);
-        const f = _drivePickExact(await _driveList(`q=${q}&${fields}&pageSize=100`), cid);
-        if (f) return f;
-      }
-      return null;
+      const found = await _drivePool(ids, id => search(id).catch(() => null));
+      return found.find(Boolean) || null;
     };
 
     // Гео може бути будь-де в ID: KG_JS_674 або 496_DV_KG.
