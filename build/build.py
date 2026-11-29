@@ -990,6 +990,7 @@ rest = sub(rest,
     'toggle-cabinets': 'cabinets-section',
     'toggle-domains': 'domains-section',
     'toggle-expenses': 'expenses-section',
+    'toggle-posts': 'posts-section',
     'toggle-team': 'team-section'
   };""",
   'видимість: кабінети, витрати й Team')
