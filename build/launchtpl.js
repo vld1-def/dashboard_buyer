@@ -374,11 +374,29 @@ function ltLaunchable() {
 }
 
 /* Що піде в запуск: робоча копія мінус вимкнене галочками в перегляді. */
-function ltLaunchSpec() {
+function ltLaunchSpec(id) {
   const sp = JSON.parse(JSON.stringify(ltCur.spec || ltCur.r.spec || {}));
+  /* «вибираю кабінет і редагую креатив — зберігається всюди»: кабінет
+     може мати СВОЇ оголошення (ltCur.specFor[id]) — тоді в запуск іде їх
+     копія зі своїми вимкненими. */
+  const own = id && ltOwn(id);
+  if (own) { sp.ads = JSON.parse(JSON.stringify(own.ads)).filter((d, i) => !own.off.has('a' + i)); return sp; }
   sp.ads = (sp.ads || []).filter((d, i) => !ltCur.off.has('a' + i));
   return sp;
 }
+const ltOwn = id => (id && ltCur && ltCur.specFor && ltCur.specFor[id]) || null;
+const ltAdsOf = id => { const o = ltOwn(id); return o ? o.ads : ((ltCur.spec || {}).ads || []); };
+const ltOffOf = id => { const o = ltOwn(id); return o ? o.off : ltCur.off; };
+window.ltPvOwn = function (id) {
+  ltCur.specFor = ltCur.specFor || {};
+  ltCur.specFor[id] = { adsets: ltCur.spec.adsets, ads: JSON.parse(JSON.stringify(ltCur.spec.ads || [])), off: new Set(ltCur.off) };
+  ltPaintPreview();
+};
+window.ltPvShared = async function (id) {
+  if (!await ask({ title: 'Back to the shared ads?', danger: true, ok: 'Drop own ads', body: 'The changes made only for this cabinet are dropped; it gets the same ads as the others.' })) return;
+  delete ltCur.specFor[id];
+  ltPaintPreview();
+};
 /* РЯДОК «AD SET»: апка, піксель і подія — там само, де їх вибирають у
    Ads Manager. «а де ми питаємо про прілку? вона в адсеті, і там подію
    вибираємо». Списки — те, що Facebook віддав для ЦЬОГО кабінета;
@@ -551,10 +569,11 @@ function ltCabStatus(id) {
 /* «хай сразу в превю підтягують дані в макроси»: під кабінетом — його
    посилання й URL-параметри вже з {acc} і {pixel}, як піде в Facebook. */
 const LT_MACRO = /(^|[^{])\{(acc|pixel)\}(?!\})/gi;
-function ltMacroSrc() {
+function ltMacroSrc(id) {
   const out = [];
-  ((ltCur.spec || {}).ads || []).forEach((d, i) => {
-    if (ltCur.off && ltCur.off.has('a' + i)) return;
+  const off = ltOffOf(id);
+  ltAdsOf(id).forEach((d, i) => {
+    if (off && off.has('a' + i)) return;
     const m = d.media || ltAdDefaults(d);
     const ut = d.url_tags !== undefined && d.url_tags !== null ? String(d.url_tags) : String((d.creative || {}).url_tags || '');
     [m.link, ut].forEach(v => { v = String(v || '').trim(); LT_MACRO.lastIndex = 0; if (v && LT_MACRO.test(v) && !out.includes(v)) out.push(v); });
@@ -571,7 +590,7 @@ function ltMacroFill(v, id) {
   });
 }
 function ltMacroLine(id) {
-  const src = ltMacroSrc();
+  const src = ltMacroSrc(id);
   if (!src.length) return '';
   return `<tr class="lt-ct-mac"><td></td><td colspan="9">${src.map(v =>
     `<code>${ltMacroFill(ltEsc(v), id)}</code>`).join('')}</td></tr>`;
@@ -757,7 +776,15 @@ window.ltCabAuto = async function () {
   if (typeof toast === 'function') toast('Apps set: ' + set + (miss ? ' · ' + miss + ' cabinet(s) have no app of their geo — pick by hand' : ''), miss ? 'warn' : 'ok');
   ltPaintPreview();
 };
-window.ltPvToggle = function (k, on) { if (on) ltCur.off.delete(k); else ltCur.off.add(k); ltPaintPreview(); };
+window.ltPvToggle = function (k, on) {
+  /* У вибраному кабінеті перемикач діє лише на нього: кабінет одразу
+     отримує свою копію оголошень. */
+  const sc = ltCur.scope;
+  if (sc && !ltOwn(sc)) { ltCur.specFor = ltCur.specFor || {}; ltCur.specFor[sc] = { adsets: ltCur.spec.adsets, ads: JSON.parse(JSON.stringify(ltCur.spec.ads || [])), off: new Set(ltCur.off) }; }
+  const off = sc ? ltOwn(sc).off : ltCur.off;
+  if (on) off.delete(k); else off.add(k);
+  ltPaintPreview();
+};
 /* Правки цього запуску — у шаблон, якщо людина хоче їх лишити. */
 window.ltPvSaveTpl = async function () {
   const sp = ltLaunchSpec();
@@ -797,13 +824,14 @@ function ltPvCabRow(id) {
   const aid = (ltCur.appFor || {})[id];
   const app = aid ? ((ltCur.appNameFor || {})[id] || (((ltCur.appsOf || {})[id] || []).find(a => a.id === aid) || {}).name || 'app ' + aid) : '';
   const sub = ran ? ltCabStatus(id) : `${ltEsc(id)}${ltCur.hasApp ? ' · ' + (app ? ltEsc(app) : '<span class="lt-x-wa">no app</span>') : ''}`;
-  const dot = ran ? '' : `<span class="lt-x-dot ${ready ? 'is-ok' : 'is-wa'}"></span>`;
+  const dot = (ltOwn(id) ? '<span class="lt-x-dot is-ac" title="Own ads"></span>' : '') + (ran ? '' : `<span class="lt-x-dot ${ready ? 'is-ok' : 'is-wa'}"></span>`);
   return `<button type="button" class="lt-x-cab${ltCur.scope === id ? ' is-on' : ''}" onclick="ltPvScope('${id}')">
     <span class="lt-x-av" data-g="${ltEsc(geo.slice(0, 2))}">${ltEsc(geo.slice(0, 2))}</span>
     <span class="lt-x-cn"><b>${ltEsc(t.name || t.fbName || id)}</b><small>${sub}</small></span>${dot}</button>`;
 }
 function ltPvTree() {
-  const sp = ltCur.spec || {}, sets = sp.adsets || [], ads = sp.ads || [];
+  const sp = ltCur.spec || {}, sets = sp.adsets || [], ads = ltAdsOf(ltCur.scope);
+  const offS = ltOffOf(ltCur.scope);
   const dis = ltBusy ? 'disabled' : '';
   const node = ltCur.node;
   const camp = sp.campaign || {};
@@ -812,7 +840,7 @@ function ltPvTree() {
     rows.push(`<button type="button" class="lt-x-tn is-l2${node === 's' + si ? ' is-on' : ''}" onclick="ltPvNode('s${si}')"><i>AS</i><span>${ltEsc(a.name || 'Ad set')}</span></button>`);
     ads.forEach((d, i) => {
       if (String(d.adset_id) !== String(a.id)) return;
-      const off = ltCur.off.has('a' + i);
+      const off = offS.has('a' + i);
       rows.push(`<div class="lt-x-tn is-l3 lt-tree-ad${node === 'a' + i ? ' is-on' : ''}${off ? ' is-off' : ''}" onclick="ltPvNode('a${i}')"><i>AD</i><span>${ltEsc(d.name || 'Ad')}</span>
         <label class="lt-x-sw" onclick="event.stopPropagation()" title="${off ? 'Switched off for this launch' : 'In this launch'}"><input type="checkbox" ${off ? '' : 'checked'} onchange="ltPvToggle('a${i}', this.checked)" ${dis}><i></i></label></div>`);
     });
@@ -824,10 +852,14 @@ function ltPvPane(ids) {
   const node = ltCur.node, sc = ltCur.scope, dis = ltBusy ? 'disabled' : '';
   const sp = ltCur.spec || {};
   if (node[0] === 'a') {
-    const i = Number(node.slice(1)), d = (sp.ads || [])[i];
+    const i = Number(node.slice(1)), d = ltAdsOf(sc)[i];
     if (!d) return '';
-    return `${sc ? `<p class="lt-x-note">Ads are the same in every cabinet — what goes to <b>${ltEsc(ltCabT(sc).name || sc)}</b>:</p><table class="lt-ct lt-x-one"><tbody>${ltMacroLine(sc)}</tbody></table>` : ''}
-      ${ltAdCard(d, i, { off: ltCur.off, toggle: 'ltPvToggle' })}`;
+    const own = ltOwn(sc), cn = sc ? ltEsc(ltCabT(sc).name || sc) : '';
+    const bar = !sc ? '' : own
+      ? `<div class="lt-x-own is-own"><span class="lt-x-dot is-ac"></span><span>Own ads of <b>${cn}</b> — changes here go only to this cabinet</span><span class="lt-x-sp"></span><button type="button" class="lt-md-btn" onclick="ltPvShared('${sc}')" ${dis}>Back to shared</button></div>`
+      : `<div class="lt-x-own"><span>Shared ads — a change here goes to <b>every cabinet</b></span><span class="lt-x-sp"></span><button type="button" class="lt-md-btn is-ac" onclick="ltPvOwn('${sc}')" ${dis}>Edit only for ${cn}</button></div>`;
+    return `${bar}${sc ? `<table class="lt-ct lt-x-one"><tbody>${ltMacroLine(sc)}</tbody></table>` : ''}
+      ${ltAdCard(d, i, { off: ltOffOf(sc), toggle: 'ltPvToggle' })}`;
   }
   if (node[0] === 's') {
     const a = (sp.adsets || [])[Number(node.slice(1))] || {};
@@ -866,7 +898,7 @@ function ltPaintPreview() {
   const ids = ltLaunchable();
   const ov = ltOverrides();
   if (ltCur.scope && !ids.includes(ltCur.scope)) ltCur.scope = '';
-  const nAds = (ltCur.spec.ads || []).length, nSets = (ltCur.spec.adsets || []).length;
+  const nAds = ltAdsOf(ltCur.scope).length, nSets = (ltCur.spec.adsets || []).length;
   if (!ltCur.node || (ltCur.node[0] === 'a' && Number(ltCur.node.slice(1)) >= nAds) || (ltCur.node[0] === 's' && Number(ltCur.node.slice(1)) >= nSets))
     ltCur.node = ltCur.hasApp && nSets ? 's0' : 'c';
   const total = ids.filter(ltCabReady).reduce((a, id) => a + (ltCur.names[id] || []).length, 0);
@@ -879,7 +911,7 @@ function ltPaintPreview() {
   const skipped = [...ltCur.picked].filter(id => !ids.includes(id));
   const node = ltCur.node, sp = ltCur.spec;
   const nodeName = node === 'c' ? 'Campaign' : node[0] === 's' ? 'Ad set ' + ((sp.adsets || [])[Number(node.slice(1))] || {}).name
-    : 'Ad ' + ((sp.ads || [])[Number(node.slice(1))] || {}).name;
+    : 'Ad ' + (ltAdsOf(ltCur.scope)[Number(node.slice(1))] || {}).name;
   const runs = ids.flatMap(id => ((ltRes[id] || {}).runs || []));
   const doneN = runs.filter(q => !q.busy).length;
   const notReady = ids.filter(id => !ltCabReady(id)).length;
@@ -906,8 +938,8 @@ function ltPaintPreview() {
       </div>
       <div class="lt-x-col lt-x-pane">
         <div class="lt-x-ph"><b>${ltEsc(nodeName)}</b><span class="lt-x-mu">${ltCur.scope ? 'only for ' + ltEsc(ltCabT(ltCur.scope).name || ltCur.scope) : node[0] === 'a' ? 'this launch, every cabinet' : 'every cabinet'}</span>
-          <span class="lt-x-sp"></span>${node[0] === 'a' ? `<button type="button" class="lt-md-btn" onclick="ltPvSaveTpl()" ${dis} title="Keep these ad changes in the template too">Save to template</button>` : ''}</div>
-        <div class="lt-x-scroll">${(() => { ltW = ltCur.spec; ltRepaintW = () => ltPaintPreview(); return ltPvPane(ids); })()}</div>
+          <span class="lt-x-sp"></span>${node[0] === 'a' && !ltOwn(ltCur.scope) ? `<button type="button" class="lt-md-btn" onclick="ltPvSaveTpl()" ${dis} title="Keep these ad changes in the template too">Save to template</button>` : ''}</div>
+        <div class="lt-x-scroll">${(() => { ltW = ltOwn(ltCur.scope) || ltCur.spec; ltRepaintW = () => ltPaintPreview(); return ltPvPane(ids); })()}</div>
       </div>
     </div>
     <div class="lt-foot lt-x-foot">
@@ -923,8 +955,7 @@ window.ltLaunch = async function () {
   if (ltBusy) return;
   const ids = ltLaunchable().filter(ltCabReady);
   const ov = { ...ltOverrides(), ad_copies: ltCur.adCopies };
-  const spec = ltLaunchSpec();
-  if (!spec.ads.length) { toast('Every ad is switched off for this launch.', 'warn'); return; }
+  if (ids.every(id => !ltLaunchSpec(id).ads.length)) { toast('Every ad is switched off for this launch.', 'warn'); return; }
   ltBusy = true; ltCur.stop = false;
   let good = 0;
   for (const id of ids) {
@@ -938,6 +969,8 @@ window.ltLaunch = async function () {
       ltPaintPreview();
       try {
         const bud = Number(String((ltCur.budgetFor || {})[id] || '').replace(',', '.'));
+        const spec = ltLaunchSpec(id);
+        if (!spec.ads.length) throw new Error('every ad is switched off for this cabinet');
         const r = await ltFn({ spec, target_account: id, name: names[k], overrides: { ...ov, ...(bud > 0 ? { daily_budget: bud } : {}), event: (ltCur.eventFor || {})[id] || '' }, page_id: ltCur.pageFor[id] || '',
                                app_id: (ltCur.appFor || {})[id] || '', pixel_id: (ltCur.pixelFor || {})[id] || '',
                                app_store_url: (ltCur.appStoreFor || {})[id] || '', app_name: (ltCur.appNameFor || {})[id] || '' });
@@ -1134,7 +1167,7 @@ window.ltAdDel = async function (i) {
   const d = (ltW && ltW.ads || [])[i]; if (!d) return;
   if (!await ask({ title: 'Delete this ad?', danger: true, ok: 'Delete', body: '“' + (d.name || 'Ad') + '” is removed from this list. In the template editor it is gone after Save.' })) return;
   ltW.ads.splice(i, 1);
-  const off = ltW === (ltEd && ltEd.spec) ? ltEd.off : (ltCur && ltCur.off);
+  const off = ltW === (ltEd && ltEd.spec) ? ltEd.off : (ltW && ltW.off) || (ltCur && ltCur.off);
   if (off) {
     const next = new Set();
     off.forEach(k => {

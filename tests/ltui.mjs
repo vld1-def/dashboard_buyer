@@ -229,6 +229,30 @@ ok('перегляд: оголошення видно в дереві струк
 ok('перегляд: поправлена назва й вимкнене оголошення — лише в цьому запуску', more.sent[0] === 'Launch-only name' && more.sent.length === 3
   && more.tplAds[0] === 'KG_1', more);
 
+/* Свої оголошення кабінета: «вибираю кабінет і редагую креатив — зберігається всюди». */
+const own = await page.evaluate(async () => {
+  __calls.length = 0;
+  ltRows[0].spec.ads = [{ id: 'a1', name: 'KG_1', adset_id: 's1', creative: { effective_object_story_id: '77_88' } },
+                        { id: 'a2', name: 'KG_2', adset_id: 's1', creative: { effective_object_story_id: '77_89' } }];
+  ltOpen(1); ltCur.picked = new Set(['222', '333']); ltCur.pagesOf = { '222': [], '333': [] }; ltRes = { '222': { checks: [] }, '333': { checks: [] } };
+  await ltPreview();
+  ltPvScope('333'); ltPvNode('a0');
+  const sharedNote = document.querySelector('#lt-modal .lt-x-own').innerText;
+  ltPvOwn('333');
+  const inp = document.querySelector('#lt-modal .lt-pv .lt-ed-row .lt-ed-in.is-name');
+  inp.value = 'Only in 333'; inp.dispatchEvent(new Event('input'));
+  document.querySelectorAll('#lt-modal .lt-tree-ad input')[1].click();
+  const ownNote = document.querySelector('#lt-modal .lt-x-own').innerText;
+  ltPvScope('');
+  const sharedName = ltCur.spec.ads[0].name;
+  await ltLaunch();
+  const by = id => (__calls.find(c => !c.check && c.target_account === id) || {}).spec;
+  return { sharedNote, ownNote, sharedName, s222: by('222').ads.map(d => d.name), s333: by('333').ads.map(d => d.name) };
+});
+ok('кабінет: спершу видно, що оголошення спільні, і кнопка «лише для нього»', /every cabinet/.test(own.sharedNote) && /Edit only for/.test(own.sharedNote), own.sharedNote);
+ok('свої оголошення кабінета: правка й вимкнення лише в ньому, інші — як були', own.sharedName === 'KG_1' && own.s222.join() === 'KG_1,KG_2'
+  && own.s333.join() === 'Only in 333' && /Own ads/.test(own.ownNote), own);
+
 /* Бібліотека креативів: завантаження саме лягає в бібліотеку, вибір з
    неї ставить креатив на оголошення або на окрему мову. */
 const lib = await page.evaluate(async () => {
