@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 29.11 16:37">
+  <meta name="build" content="build 29.11 16:39">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9259,6 +9259,14 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
 .lt-plat-c { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: rgba(0,0,0,.2); font: 700 11.5px Inter, sans-serif; color: var(--text-main); cursor: pointer; }
 .lt-plat-c input { accent-color: var(--accent); }
 .lt-plat-c:has(input:not(:checked)) { color: var(--text-muted); opacity: .7; }
+
+/* Макроси кабінета в Preview: посилання/URL-параметри з підставленими {acc} {pixel} */
+.lt-ct tr.lt-ct-mac td{padding-top:0;border-top:0}
+.lt-ct-mac code{display:inline-block;max-width:100%;margin:0 8px 2px 0;padding:2px 7px;border-radius:6px;
+  font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted,#8a8f98);
+  background:rgba(127,127,127,.08);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:top}
+.lt-ct-mac code b{color:var(--text,#e8e8ea);font-weight:600}
+.lt-ct-mac code b.is-miss{color:#e5a03a}
   </style>
   <link rel="stylesheet" href="tw.css?v=78b84dcb27">
 </head>
@@ -9519,7 +9527,7 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 16:37</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 16:39</div>
     </div>
   </aside>
 
@@ -45085,6 +45093,34 @@ function ltCabStatus(id) {
   if (!ltCabReady(id)) return '<span class="lt-st is-warn">no app</span>';
   return '<span class="lt-st is-ok">ready</span>';
 }
+/* «хай сразу в превю підтягують дані в макроси»: під кабінетом — його
+   посилання й URL-параметри вже з {acc} і {pixel}, як піде в Facebook. */
+const LT_MACRO = /(^|[^{])\{(acc|pixel)\}(?!\})/gi;
+function ltMacroSrc() {
+  const out = [];
+  ((ltCur.spec || {}).ads || []).forEach((d, i) => {
+    if (ltCur.off && ltCur.off.has('a' + i)) return;
+    const m = d.media || ltAdDefaults(d);
+    const ut = d.url_tags !== undefined && d.url_tags !== null ? String(d.url_tags) : String((d.creative || {}).url_tags || '');
+    [m.link, ut].forEach(v => { v = String(v || '').trim(); LT_MACRO.lastIndex = 0; if (v && LT_MACRO.test(v) && !out.includes(v)) out.push(v); });
+  });
+  return out;
+}
+function ltMacroFill(v, id) {
+  const sets = (ltCur.spec || {}).adsets || [];
+  const tplPx = (sets.find(a => a.promoted_object && a.promoted_object.pixel_id) || {}).promoted_object;
+  const px = (ltCur.pixelFor || {})[id] || (tplPx ? String(tplPx.pixel_id) : '');
+  return v.replace(LT_MACRO, (_m, pre, k) => {
+    const val = k.toLowerCase() === 'acc' ? id : px;
+    return pre + (val ? `<b>${ltEsc(val)}</b>` : '<b class="is-miss">no pixel</b>');
+  });
+}
+function ltMacroLine(id) {
+  const src = ltMacroSrc();
+  if (!src.length) return '';
+  return `<tr class="lt-ct-mac"><td></td><td colspan="9">${src.map(v =>
+    `<code>${ltMacroFill(ltEsc(v), id)}</code>`).join('')}</td></tr>`;
+}
 function ltCabTable(ids) {
   if (!ids.length) return '<div class="lt-empty">Nothing to launch — pick cabinets on the previous step.</div>';
   ltCur.sel = ltCur.sel || new Set();
@@ -45134,12 +45170,13 @@ function ltCabTable(ids) {
       ${ltCur.hasApp ? `<td>${appSel(id)}</td>` : ''}
       ${ev0 || ltCur.eventFor[id] ? `<td><select class="lt-ed-in" onchange="ltCur.eventFor['${id}']=this.value" ${dis}>${evOpts(ltCur.eventFor[id] || '')}</select></td>` : ''}
       <td>${pageSel(id)}</td>
-      ${hasPx ? `<td>${((ltCur.pixelsOf || {})[id] || []).length ? `<select class="lt-ed-in" onchange="ltCur.pixelFor['${id}']=this.value" ${dis}>${ltCur.pixelsOf[id].map(p =>
+      ${hasPx ? `<td>${((ltCur.pixelsOf || {})[id] || []).length ? `<select class="lt-ed-in" onchange="ltCur.pixelFor['${id}']=this.value;ltPaintPreview()" ${dis}>${ltCur.pixelsOf[id].map(p =>
         `<option value="${ltEsc(p.id)}"${(ltCur.pixelFor || {})[id] === p.id ? ' selected' : ''}>${ltEsc(p.name)}</option>`).join('')}</select>` : '<em class="lt-ct-em">template’s</em>'}</td>` : ''}
       <td><input class="lt-ed-in lt-ct-num" inputmode="decimal" placeholder="${ltEsc(ltCur.budget || '—')}" value="${ltEsc(ltCur.budgetFor[id] || '')}" oninput="ltCur.budgetFor['${id}']=this.value" ${dis}></td>
       <td>${names.map((n, k) => `<input class="lt-ed-in lt-ct-name" value="${ltEsc(n)}" oninput="ltCur.names['${id}'][${k}]=this.value" ${dis}>`).join('')}</td>
       <td>${ltCabStatus(id)}</td></tr>
-      ${ltCur.appOpen[id] ? `<tr class="lt-ct-sub"><td></td><td colspan="8">${ltPvAppBox(id)}</td></tr>` : ''}`;
+      ${ltCur.appOpen[id] ? `<tr class="lt-ct-sub"><td></td><td colspan="8">${ltPvAppBox(id)}</td></tr>` : ''}
+      ${ltMacroLine(id)}`;
   }).join('');
   return head + `<div class="lt-ct-wrap"><table class="lt-ct"><thead><tr>
       <th><input type="checkbox" ${allOn ? 'checked' : ''} onchange="ltCabSelAll(this.checked)" ${dis}></th><th>Cabinet</th><th>Geo</th>

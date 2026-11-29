@@ -360,6 +360,12 @@ const ad = await page.evaluate(async () => {
   ltKtidOf = { 'com.totowwerr.ushhsa': 'TC11003' };
   ltCur.namePat = 'cy638t_8wxg7hf7_{app}_{acc}'; ltCabNames();
   const macro = ltCur.names['333'][0];
+  // макроси посилання/URL-параметрів — одразу в превʼю, по кабінету
+  (ltCur.spec.ads[0]).url_tags = 'sub1={acc}&sub2={pixel}&ad={{ad.id}}';
+  ltCur.pixelFor = ltCur.pixelFor || {}; ltCur.pixelFor['333'] = 'PX9';
+  ltPaintPreview();
+  const macLine = [...document.querySelectorAll('.lt-ct-mac code')].map(x => x.innerText).join(' || ');
+  delete ltCur.spec.ads[0].url_tags;
   // шаблон назв
   ltCur.namePat = '{app} {geo} {n}'; ltKtidOf = {}; ltCabNames();
   const names = [ltCur.names['222'][0], ltCur.names['333'][0]];
@@ -367,7 +373,7 @@ const ad = await page.evaluate(async () => {
   await ltLaunch();
   const call = __calls.find(c => !c.check && c.target_account === '222') || {};
   const call3 = __calls.find(c => !c.check && c.target_account === '333') || {};
-  return { macro, auto, heads, opts, st333, fromList, evs, autoPick, hits, names, app: call.app_id, store: call.app_store_url, app3: call3.app_id, ev: call.overrides && call.overrides.event };
+  return { macro, macLine, auto, heads, opts, st333, fromList, evs, autoPick, hits, names, app: call.app_id, store: call.app_store_url, app3: call3.app_id, ev: call.overrides && call.overrides.event };
 });
 ok('таблиця кабінетів: колонки App, Event, Page, бюджет, назва, стан', /App/i.test(ad.heads) && /Event/i.test(ad.heads) && /Status/i.test(ad.heads), ad.heads);
 ok('кабінет без списку від Facebook — доступні апки знайдено за packages з вікна Apps', ad.auto === 'Tower Crash', ad.auto);
@@ -378,6 +384,7 @@ ok('групова дія: подія для вибраних', ad.evs.every(e =
 ok('автопідбір за гео ставить апку гео кабінета', ad.autoPick === 'Tower Crash', ad.autoPick);
 ok('пошук апки в Google Play показує знайдене', ad.hits.length === 1 && /Ch1cke N F0rtun E R0ad4/.test(ad.hits[0]), ad.hits);
 ok('назва кампанії: {app} → KTID апки кабінета, {acc} → ID кабінета', ad.macro === 'cy638t_8wxg7hf7_TC11003_333', ad.macro);
+ok('превʼю: {acc} і {pixel} у URL-параметрах підставлені для кожного кабінета, {{ad.id}} не чіпано', /sub1=333&sub2=PX9&ad=\{\{ad\.id\}\}/.test(ad.macLine) && /sub1=222/.test(ad.macLine), ad.macLine);
 ok('назви за шаблоном {app} {geo} {n}', ad.names[0] === 'Ch1cke N F0rtun E R0ad4 TJ 001' && ad.names[1] === 'Tower Crash TJ 002', ad.names);
 ok('запуск несе апку кабінета, її посилання й подію', ad.app === '888' && /com\.chick\.road/.test(ad.store || '') && ad.ev === 'COMPLETE_REGISTRATION' && ad.app3 === '555', ad);
 
