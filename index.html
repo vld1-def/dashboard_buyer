@@ -44944,6 +44944,10 @@ function ltPvAppBox(id) {
   const dis = ltBusy ? 'disabled' : '';
   return `<div class="lt-pv-app"><span class="lt-pv-app-l">App</span>
     <span class="lt-pv-app-cur${picked ? ' is-on' : ''}">${picked ? ltEsc(picked) : 'template’s app'}</span>
+    ${((ltCur.appsOf || {})[id] || []).length ? `<select class="lt-ed-in lt-pv-app-sel" onchange="ltAppFromList('${id}', this.value)" ${dis}>
+        <option value="">Available to this cabinet (${ltCur.appsOf[id].length})…</option>${ltCur.appsOf[id].map(a =>
+        `<option value="${ltEsc(a.id)}"${ltCur.appFor[id] === a.id && picked ? ' selected' : ''}>${ltEsc(a.name)}</option>`).join('')}</select>`
+      : `<em title="${ltEsc((ltCur.appsErr || {})[id] || '')}">${(ltCur.appsErr || {})[id] ? 'no app list — Facebook: ' + ltEsc(String(ltCur.appsErr[id]).slice(0, 90)) : 'Facebook lists no app for this cabinet — search below'}</em>`}
     <input class="lt-ed-in lt-pv-app-q" placeholder="Google Play name, package or link — or the Facebook App ID" value="${ltEsc(ltCur.appQ[id] || '')}"
       oninput="ltCur.appQ['${id}']=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();ltAppSearch('${id}')}" ${dis}>
     <button type="button" class="lt-md-btn" onclick="ltAppSearch('${id}')" ${dis}>Search</button>
@@ -44953,6 +44957,13 @@ function ltPvAppBox(id) {
       : `<em>nothing found${(ltCur.appNote || {})[id] ? ' — ' + ltEsc(ltCur.appNote[id]) : ''}. Paste the Facebook App ID (digits) instead</em>`}</div>` : ''}
   </div>`;
 }
+/* Вибір зі списку доступних кабінету апок (з перевірки). */
+window.ltAppFromList = function (id, appId) {
+  const a = ((ltCur.appsOf || {})[id] || []).find(x => x.id === appId);
+  if (!a) { ltCur.appFor[id] = ''; ltCur.appNameFor[id] = ''; ltCur.appStoreFor[id] = ''; ltPaintPreview(); return; }
+  ltCur.appFor[id] = a.id; ltCur.appNameFor[id] = a.name; ltCur.appStoreFor[id] = a.store || '';
+  ltPaintPreview();
+};
 window.ltAppSearch = async function (id) {
   const q = String((ltCur.appQ || {})[id] || '').trim();
   if (q.length < 2) return;

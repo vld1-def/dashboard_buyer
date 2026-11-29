@@ -61,7 +61,7 @@ const CORS = {
 };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-const FN_VERSION = '2026-11-29.5';
+const FN_VERSION = '2026-11-29.6';
 const DEADLINE_MS = 120_000;
 const MAX_ADSETS = 20;
 const MAX_ADS = 60;
@@ -313,11 +313,25 @@ async function preflight(spec: Json, T: { token: string; currency: string; statu
      НЕ підставляємо: там зазвичай службова апка, під якою зроблено токен. */
   const apps = [...new Set(adsets.map(a => String(a.promoted_object?.application_id || '')).filter(Boolean))];
   if (apps.length) {
+    /* ДОСТУПНІ АПКИ КАБІНЕТА — як список у полі App name в Ads Manager:
+       «я казав про фб апки, які дає доступні». Два джерела: /applications
+       (апки, видані цьому кабінету — зокрема пошарені ботом постачальника)
+       і /advertisable_applications (де токен — розробник). Апки без
+       посилання на магазин (службова апка під токен) не показуємо. */
     let list: { id: string; name: string; store: Json }[] | null = null;
-    try {
-      const j = await graph('/act_' + tgt + '/advertisable_applications', T.token, { fields: 'id,name,object_store_urls', limit: 200 });
-      list = (j.data || []).map((x: Json) => ({ id: String(x.id), name: String(x.name || x.id), store: x.object_store_urls || {} }));
-    } catch (e) { listErr = String((e as Error).message || e).slice(0, 220); }
+    const errs: string[] = [];
+    for (const edge of ['applications', 'advertisable_applications']) {
+      try {
+        const j = await graph('/act_' + tgt + '/' + edge, T.token, { fields: 'id,name,object_store_urls', limit: 200 });
+        list = list || [];
+        (j.data || []).forEach((x: Json) => {
+          const st = x.object_store_urls || {};
+          if (!(st.google_play || st.itunes || st.itunes_ipad)) return;
+          if (!list!.some(a => a.id === String(x.id))) list!.push({ id: String(x.id), name: String(x.name || x.id), store: st });
+        });
+      } catch (e) { errs.push(edge + ': ' + String((e as Error).message || e).slice(0, 160)); }
+    }
+    if (!list) listErr = errs.join('; ');
     const tplApp = apps[0];
     const tplStore = String((adsets.find(a => a.promoted_object?.application_id)?.promoted_object || {}).object_store_url || '');
     if (!list) { fix.appsErr = listErr || 'Facebook did not answer'; checks.push({ level: 'unknown', text: 'apps: could not read which apps this cabinet can advertise' + (listErr ? ' (' + listErr + ')' : '') }); }
@@ -606,7 +620,7 @@ Deno.serve(async (req) => {
       String(body.app_store_url || '').trim(), String(body.app_name || '').trim());
     if (body.check) return reply({ ok: true, mode: 'check', target_account: tgt, sample, checks: pf.checks,
       pages: pf.fix.pages || [], page: pf.fix.page || '', pages_err: pf.fix.pagesErr || '',
-      apps: (pf.fix.apps || []).map(a => ({ id: a.id, name: a.name })), app: pf.fix.app || '', apps_err: pf.fix.appsErr || '',
+      apps: (pf.fix.apps || []).map(a => ({ id: a.id, name: a.name, store: String((a.store || {}).google_play || (a.store || {}).itunes || (a.store || {}).itunes_ipad || '') })), app: pf.fix.app || '', apps_err: pf.fix.appsErr || '',
       has_app: (spec.adsets || []).some((a: Json) => a.promoted_object?.application_id),
       event: String(((spec.adsets || []).find((a: Json) => a.promoted_object?.custom_event_type) || {}).promoted_object?.custom_event_type || ''),
       pixels: pf.fix.pixels || [], pixel: pf.fix.pixel || (pixels0(spec)[0] || '') });

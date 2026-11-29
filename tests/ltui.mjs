@@ -325,13 +325,17 @@ const ad = await page.evaluate(async () => {
     if (b.app_search !== undefined) return J({ ok: true, mode: 'app_search', apps: [
       { id: '888', name: 'Ch1cke N F0rtun E R0ad4', url: 'http://play.google.com/store/apps/details?id=com.chick.road', icon: '', store: 'GOOGLE_PLAY' }] });
     if (b.check) return J(b.target_account === '222'
-      ? { ok: true, checks: [], has_app: true, event: 'PURCHASE', apps: [{ id: '159', name: 'Old app' }, { id: '777', name: 'Shared via bot' }], app: '159' }
+      ? { ok: true, checks: [], has_app: true, event: 'PURCHASE', apps: [{ id: '159', name: 'Old app', store: 'http://play.google.com/store/apps/details?id=old' }, { id: '777', name: 'Shared via bot', store: 'http://play.google.com/store/apps/details?id=com.shared' }], app: '159' }
       : { ok: true, checks: [], has_app: true, event: 'PURCHASE', apps: [], apps_err: 'no permission' });
     return J({ ok: true, mode: 'launch', complete: true, adsets: { made: 1, of: 1 }, ads: { made: 1, of: 1 }, problems: [] });
   };
   ltPaintList(); ltOpen(2); ltPick('222', true); ltPick('333', true);
   await ltCheck(); await ltPreview();
   const rows = [...document.querySelectorAll('.lt-pv-adset')].map(x => x.innerText.replace(/\s+/g, ' '));
+  const opts = [...document.querySelectorAll('.lt-pv-app-sel')].map(x => [...x.options].map(o => o.text).join('|'));
+  ltAppFromList('222', '777');
+  const fromList = [ltCur.appFor['222'], ltCur.appStoreFor['222'], document.querySelector('.lt-pv-app-cur').innerText];
+  ltAppFromList('222', '');
   ltCur.appQ['222'] = 'chicken road'; await ltAppSearch('222');
   const hits = [...document.querySelectorAll('.lt-pv-app-hit')].map(x => x.innerText.replace(/\s+/g, ' '));
   ltAppPick('222', 0);
@@ -341,9 +345,11 @@ const ad = await page.evaluate(async () => {
   await ltLaunch();
   const call = __calls.find(c => !c.check && c.target_account === '222') || {};
   const call3 = __calls.find(c => !c.check && c.target_account === '333') || {};
-  return { rows, hits, after, app: call.app_id, store: call.app_store_url, app3: call3.app_id, ev: call.overrides && call.overrides.event };
+  return { opts, fromList, rows, hits, after, app: call.app_id, store: call.app_store_url, app3: call3.app_id, ev: call.overrides && call.overrides.event };
 });
 ok('Preview: рядок Ad set — апка шаблону за замовчуванням і подія', ad.rows.length === 2 && /template’s app/.test(ad.rows[0]) && /purchase/i.test(ad.rows[0]), ad.rows);
+ok('список доступних кабінету апок — з перевірки', ad.opts.length === 1 && /Available to this cabinet \(2\)/.test(ad.opts[0]) && /Shared via bot/.test(ad.opts[0]), ad.opts);
+ok('вибір зі списку ставить апку з посиланням на магазин', ad.fromList[0] === '777' && /com\.shared/.test(ad.fromList[1]) && /Shared via bot/.test(ad.fromList[2]), ad.fromList);
 ok('пошук апки в Google Play показує знайдене', ad.hits.length === 1 && /Ch1cke N F0rtun E R0ad4/.test(ad.hits[0]) && /com\.chick\.road/.test(ad.hits[0]), ad.hits);
 ok('вибрана апка стає в усі кабінети запуску', ad.after.every(t => /Ch1cke/.test(t)) && ad.app3 === '888', ad);
 ok('запуск несе апку, її посилання на магазин і подію', ad.app === '888' && /com\.chick\.road/.test(ad.store || '') && ad.ev === 'COMPLETE_REGISTRATION', ad);
