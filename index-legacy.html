@@ -5889,21 +5889,24 @@ async function driveSubtree(folderId) {
 }
 /* Усі файли дерева (крім самих папок). fieldList — що ще потрібно з
    файлу. Кожен файл з folder (перший рівень) і path (повний шлях). */
-async function driveWalkFiles(fieldList, extra) {
+async function driveWalkFiles(fieldList, extra, onPart) {
   const root = teamDriveFolderId;
   const tree = await driveTree();
   const parents = [root, ...tree.keys()];
   const fl = 'nextPageToken,files(' + [...new Set(String(fieldList).split(',').concat(['id', 'name', 'mimeType']))].filter(Boolean).join(',') + ')';
   const out = [], seen = new Set();
-  const lists = await _drivePool(parents, async (pid) => {
-    const q = encodeURIComponent(`'${pid}' in parents and mimeType!='${DRIVE_FOLDER_MIME}' and trashed=false`);
-    return (await _driveListAll(`q=${q}&fields=${encodeURIComponent(fl)}&pageSize=1000${extra || ''}`)).map(f => ({ f, pid }));
-  });
-  lists.flat().forEach(({ f, pid }) => {
+  const add = (list, pid) => list.forEach(f => {
     if (seen.has(f.id)) return;
     seen.add(f.id);
     const node = pid !== root ? tree.get(pid) : null;
     out.push({ ...f, folder: node ? node.top : '', path: node ? node.path : '' });
+  });
+  /* onPart — показувати по мірі того, як папки відповідають, а не
+     чекати останньої (бібліотека креативів). */
+  await _drivePool(parents, async (pid) => {
+    const q = encodeURIComponent(`'${pid}' in parents and mimeType!='${DRIVE_FOLDER_MIME}' and trashed=false`);
+    add(await _driveListAll(`q=${q}&fields=${encodeURIComponent(fl)}&pageSize=1000${extra || ''}`), pid);
+    if (onPart) { try { onPart(out.slice()); } catch (e) {} }
   });
   return out;
 }

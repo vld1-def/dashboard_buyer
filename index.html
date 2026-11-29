@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 29.11 01:37">
+  <meta name="build" content="build 29.11 01:39">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9382,7 +9382,7 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 01:37</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 01:39</div>
     </div>
   </aside>
 
@@ -15260,21 +15260,24 @@ async function driveSubtree(folderId) {
 }
 /* All файли дерева (крім самих папок). fieldList — що ще потрібно з
    файлу. Кожен файл з folder (перший рівень) і path (повний шлях). */
-async function driveWalkFiles(fieldList, extra) {
+async function driveWalkFiles(fieldList, extra, onPart) {
   const root = teamDriveFolderId;
   const tree = await driveTree();
   const parents = [root, ...tree.keys()];
   const fl = 'nextPageToken,files(' + [...new Set(String(fieldList).split(',').concat(['id', 'name', 'mimeType']))].filter(Boolean).join(',') + ')';
   const out = [], seen = new Set();
-  const lists = await _drivePool(parents, async (pid) => {
-    const q = encodeURIComponent(`'${pid}' in parents and mimeType!='${DRIVE_FOLDER_MIME}' and trashed=false`);
-    return (await _driveListAll(`q=${q}&fields=${encodeURIComponent(fl)}&pageSize=1000${extra || ''}`)).map(f => ({ f, pid }));
-  });
-  lists.flat().forEach(({ f, pid }) => {
+  const add = (list, pid) => list.forEach(f => {
     if (seen.has(f.id)) return;
     seen.add(f.id);
     const node = pid !== root ? tree.get(pid) : null;
     out.push({ ...f, folder: node ? node.top : '', path: node ? node.path : '' });
+  });
+  /* onPart — показувати по мірі того, як папки відповідають, а не
+     чекати останньої (бібліотека креативів). */
+  await _drivePool(parents, async (pid) => {
+    const q = encodeURIComponent(`'${pid}' in parents and mimeType!='${DRIVE_FOLDER_MIME}' and trashed=false`);
+    add(await _driveListAll(`q=${q}&fields=${encodeURIComponent(fl)}&pageSize=1000${extra || ''}`), pid);
+    if (onPart) { try { onPart(out.slice()); } catch (e) {} }
   });
   return out;
 }
@@ -45176,17 +45179,72 @@ let lcTagOpen = false;
 /* «а фільтр по гео ще» — у тому ж віконці, що й теги. */
 let lcGeo = '';
 const lcDriveOn = () => typeof teamDriveFolderId !== 'undefined' && !!teamDriveFolderId;
+/* ШВИДКЕ ВІДКРИТТЯ. «нічого не змінилось, бачу що всерівно загружається
+   все»: плитки вже малювались по 50, але ПЕРЕД першою плиткою вікно
+   чекало, поки прочитається вся папка Drive — і так при кожному
+   відкритті сторінки. Тепер:
+     • список файлів (не самі файли) пам'ятаємо в браузері — вікно
+       відкривається з нього одразу, а Drive перечитуємо у фоні й тихо
+       оновлюємо список;
+     • без збереженого списку — плитки з'являються, щойно відповіла
+       перша папка, і доповнюються, поки відповідають решта. */
+const LC_CACHE = () => 'lc_drive_' + (typeof teamDriveFolderId !== 'undefined' ? teamDriveFolderId : '');
+const lcSortNew = list => list.filter(f => /^(video|image)\//.test(f.mimeType || ''))
+  .sort((x, y) => String(y.modifiedTime || '').localeCompare(String(x.modifiedTime || '')));
+let lcDriveBg = null;
+function lcCacheRead() {
+  try { const v = JSON.parse(localStorage.getItem(LC_CACHE()) || 'null'); return Array.isArray(v) ? v : null; } catch (e) { return null; }
+}
+function lcCacheWrite(list) {
+  try { localStorage.setItem(LC_CACHE(), JSON.stringify(list.map(f => ({ id: f.id, name: f.name, mimeType: f.mimeType,
+    size: f.size, modifiedTime: f.modifiedTime, folder: f.folder, path: f.path })))); } catch (e) {}
+}
+/* Перемалювати, лише якщо людина ще не гортала: інакше список під
+   курсором стрибав би. Догорнув — нове побачить при наступному відкритті. */
+function lcRepaintSoft() {
+  const m = document.getElementById('lc-modal');
+  if (!m || m.classList.contains('hidden') || lcSrc !== 'drive') return;
+  const g = m.querySelector('.lc-grid');
+  if (g && (g.scrollTop > 40 || lcShown > LC_PAGE)) {
+    const c = m.querySelector('.lc-count'); if (c) c.textContent = c.textContent.replace(/of \d+/, 'of ' + (lcDrive || []).length);
+    return;
+  }
+  const s = m.querySelector('.lc-search'), had = s && document.activeElement === s;
+  lcPaint();
+  if (had) { const n = m.querySelector('.lc-search'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }
+}
+function lcDriveFetch() {
+  if (lcDriveBg) return lcDriveBg;
+  let t = 0;
+  lcDriveBg = driveWalkFiles('thumbnailLink,size,modifiedTime', '', part => {
+    if (lcDrive && lcDrive.length && !lcDrive.partial) return;   // є збережений — не смикаємо
+    lcDrive = lcSortNew(part); lcDrive.partial = true;
+    clearTimeout(t); t = setTimeout(lcRepaintSoft, 120);
+  }).then(all => {
+    lcDrive = lcSortNew(all); lcDriveErr = '';
+    lcCacheWrite(lcDrive);
+    clearTimeout(t); lcRepaintSoft();
+  }).catch(e => {
+    if (!lcDrive || !lcDrive.length) { lcDrive = []; lcDriveErr = e.message || 'Google Drive error'; lcRepaintSoft(); }
+  }).finally(() => { lcDriveBg = null; });
+  return lcDriveBg;
+}
 async function lcDriveLoad(force) {
   if (lcDrive && !force) return;
   lcDriveErr = '';
-  if (force && typeof _driveTreeMemo !== 'undefined') _driveTreeMemo = null;   // «оновити» — і нові папки теж
-  try {
-    /* Усе дерево, з папками в папках: креатив, перенесений руками в
-       «KG / Погані», лишається в бібліотеці (з підписом шляху). */
-    const all = await driveWalkFiles('thumbnailLink,size,modifiedTime');
-    lcDrive = all.filter(f => /^(video|image)\//.test(f.mimeType || ''))
-      .sort((x, y) => String(y.modifiedTime || '').localeCompare(String(x.modifiedTime || '')));
-  } catch (e) { lcDrive = []; lcDriveErr = e.message || 'Google Drive error'; }
+  if (force) {
+    if (typeof _driveTreeMemo !== 'undefined') _driveTreeMemo = null;   // «оновити» — і нові папки теж
+    lcDrive = null;
+    await lcDriveFetch();
+    return;
+  }
+  const cached = lcCacheRead();
+  if (cached && cached.length) { lcDrive = cached; lcDriveFetch(); return; }   // одразу, а свіже — у фоні
+  /* Немає збереженого: чекаємо лише першу порцію, решта доїде сама. */
+  await new Promise(res => {
+    const iv = setInterval(() => { if ((lcDrive && lcDrive.length) || !lcDriveBg) { clearInterval(iv); res(); } }, 50);
+    lcDriveFetch().finally(() => { clearInterval(iv); res(); });
+  });
 }
 
 /* Кадр відео — на 1-й секунді, 480 px завширшки, JPEG. Не вийшло
@@ -45278,6 +45336,10 @@ window.lcOpen = async function (pick) {
   if (lcSrc === 'drive') { up.catch(() => {}); await lcDriveLoad(); }
   else { try { await up; } catch (e) { el.querySelector('.lc-card').innerHTML = `<div class="lt-empty">${ltEsc(e.message)}</div>`; return; } }
   lcPaint();
+};
+window.lcDriveRefresh = async function () {
+  const c = document.querySelector('#lc-modal .lc-grid'); if (c) c.innerHTML = '<div class="lt-empty">Reading Google Drive…</div>';
+  await lcDriveLoad(true); lcPaint();
 };
 window.lcSrcSet = async function (k) {
   lcSrc = k;
@@ -45604,7 +45666,7 @@ function lcPaintDrive(card) {
         ${lcTagOpen ? `<div class="lc-tagpop">${geos.length ? `<p class="lc-tagbar-h">Geo</p><div class="lc-tagpop-in lc-geopop">${['', ...geos].map(g => chip(lcGeo, g, 'lcGeo')).join('')}</div>` : ''}${
             tags.length ? `<p class="lc-tagbar-h${geos.length ? ' is-2' : ''}">Tags</p><div class="lc-tagpop-in">${['', ...tags].map(t => chip(lcTag, t, 'lcTag')).join('')}</div>` : ''}${
             fOn ? `<button type="button" class="lc-fclear" onclick="lcTag='';lcGeo='';lcTagOpen=false;lcPaint()">Clear filter</button>` : ''}</div>` : ''}</span>` : ''}
-      <button type="button" class="lt-md-btn" onclick="lcSrcSet('drive', lcDrive = null)" title="Read the Drive folder again">↻</button>
+      <button type="button" class="lt-md-btn" onclick="lcDriveRefresh()" title="Read the Drive folder again">↻</button>
       <span class="lc-count">${rows.length} of ${all.length}</span>
     </div>
     <div class="lc-grid">${lcDriveErr ? `<div class="lt-empty">Google Drive: ${ltEsc(lcDriveErr)}</div>`
