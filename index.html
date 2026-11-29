@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 29.11 01:32">
+  <meta name="build" content="build 29.11 01:33">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9361,7 +9361,7 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 01:32</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 01:33</div>
     </div>
   </aside>
 
@@ -20788,7 +20788,17 @@ document.addEventListener('keydown', e => {
 
         <!-- LAYOUT -->
         <section id="spanel-layout" class="set-pane hidden">
-          <div class="set-group">
+          <!-- «в layout зроби таби, щоб швидше можна було переключатись на
+               конкретну функцію, так як в інтеграції». Ті самі set-subtab;
+               пошук показує все, як і в Integrations. -->
+          <div class="set-subtabs">
+            <button type="button" id="lsub-pages" class="set-subtab" onclick="setLayoutTab('pages')">Pages</button>
+            <button type="button" id="lsub-widgets" class="set-subtab" onclick="setLayoutTab('widgets')">Dashboard widgets</button>
+            <button type="button" id="lsub-tools" class="set-subtab" onclick="setLayoutTab('tools')">Sidebar tools</button>
+            <button type="button" id="lsub-dock" class="set-subtab" onclick="setLayoutTab('dock')">Menu buttons</button>
+            <button type="button" id="lsub-report" class="set-subtab" onclick="setLayoutTab('report')">Report Builder</button>
+          </div>
+          <div class="set-group set-subpane" id="lsub-pane-pages">
             <div class="set-ghead">
               <div>
                 <h3 class="set-gtitle">Pages</h3>
@@ -20835,14 +20845,14 @@ document.addEventListener('keydown', e => {
             </div>
           </div>
 
-          <div class="set-group">
+          <div class="set-group set-subpane" id="lsub-pane-widgets">
             <h3 class="set-gtitle">Dashboard widgets</h3>
             <p class="set-gsub">Blocks on the Dashboard page itself, not pages of their own.</p>
             <div id="grp-dash">
             </div>
           </div>
 
-          <div class="set-group">
+          <div class="set-group set-subpane" id="lsub-pane-tools">
             <div class="set-ghead">
               <div>
                 <h3 class="set-gtitle">Sidebar tools</h3>
@@ -20873,7 +20883,7 @@ document.addEventListener('keydown', e => {
             </div>
           </div>
 
-          <div class="set-group">
+          <div class="set-group set-subpane" id="lsub-pane-dock">
             <h3 class="set-gtitle">Menu buttons</h3>
             <p class="set-gsub">Which buttons stay in the bottom dock.</p>
             <div id="dock-hide-list"></div>
@@ -20883,7 +20893,7 @@ document.addEventListener('keydown', e => {
                звіту. Тримаємо їх одним блоком у дві колонки, бо поруч їх
                і порівнюють; двадцять рядків у стовпчик — це чотири
                екрани гортання в розділі, де решта груп по вісім. -->
-          <div class="set-group">
+          <div class="set-group set-subpane" id="lsub-pane-report">
             <div class="set-ghead">
               <div>
                 <h3 class="set-gtitle">Report Builder</h3>
@@ -29723,6 +29733,21 @@ window.wgRevoke = async function () {
   if (typeof toast === 'function') toast('Widget switched off', 'ok');
 };
 
+
+/* Таби розділу Layout — так само, як в Integrations; вибір пам'ятаємо. */
+const LSUB = ['pages', 'widgets', 'tools', 'dock', 'report'];
+window.setLayoutTab = function (which) {
+  if (!LSUB.includes(which)) which = LSUB[0];
+  try { localStorage.setItem('set_lsub', which); } catch (e) {}
+  LSUB.forEach(k => {
+    document.getElementById('lsub-pane-' + k)?.classList.toggle('sub-off', k !== which);
+    document.getElementById('lsub-' + k)?.classList.toggle('is-on', k === which);
+  });
+};
+(function () {
+  const go = () => { let v = 'pages'; try { v = localStorage.getItem('set_lsub') || 'pages'; } catch (e) {} setLayoutTab(v); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+})();
 
 window.setSubTabInit = function () {
   let saved = 'fb';

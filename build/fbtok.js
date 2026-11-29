@@ -189,6 +189,21 @@ window.wgRevoke = async function () {
 };
 
 
+/* Таби розділу Layout — так само, як в Integrations; вибір пам'ятаємо. */
+const LSUB = ['pages', 'widgets', 'tools', 'dock', 'report'];
+window.setLayoutTab = function (which) {
+  if (!LSUB.includes(which)) which = LSUB[0];
+  try { localStorage.setItem('set_lsub', which); } catch (e) {}
+  LSUB.forEach(k => {
+    document.getElementById('lsub-pane-' + k)?.classList.toggle('sub-off', k !== which);
+    document.getElementById('lsub-' + k)?.classList.toggle('is-on', k === which);
+  });
+};
+(function () {
+  const go = () => { let v = 'pages'; try { v = localStorage.getItem('set_lsub') || 'pages'; } catch (e) {} setLayoutTab(v); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+})();
+
 window.setSubTabInit = function () {
   let saved = 'fb';
   try { saved = localStorage.getItem('set_isub') || 'fb'; } catch (e) {}

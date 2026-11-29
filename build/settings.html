@@ -83,7 +83,17 @@
 
         <!-- LAYOUT -->
         <section id="spanel-layout" class="set-pane hidden">
-          <div class="set-group">
+          <!-- «в layout зроби таби, щоб швидше можна було переключатись на
+               конкретну функцію, так як в інтеграції». Ті самі set-subtab;
+               пошук показує все, як і в Integrations. -->
+          <div class="set-subtabs">
+            <button type="button" id="lsub-pages" class="set-subtab" onclick="setLayoutTab('pages')">Pages</button>
+            <button type="button" id="lsub-widgets" class="set-subtab" onclick="setLayoutTab('widgets')">Dashboard widgets</button>
+            <button type="button" id="lsub-tools" class="set-subtab" onclick="setLayoutTab('tools')">Sidebar tools</button>
+            <button type="button" id="lsub-dock" class="set-subtab" onclick="setLayoutTab('dock')">Menu buttons</button>
+            <button type="button" id="lsub-report" class="set-subtab" onclick="setLayoutTab('report')">Report Builder</button>
+          </div>
+          <div class="set-group set-subpane" id="lsub-pane-pages">
             <div class="set-ghead">
               <div>
                 <h3 class="set-gtitle">Pages</h3>
@@ -130,14 +140,14 @@
             </div>
           </div>
 
-          <div class="set-group">
+          <div class="set-group set-subpane" id="lsub-pane-widgets">
             <h3 class="set-gtitle">Dashboard widgets</h3>
             <p class="set-gsub">Blocks on the Dashboard page itself, not pages of their own.</p>
             <div id="grp-dash">
             </div>
           </div>
 
-          <div class="set-group">
+          <div class="set-group set-subpane" id="lsub-pane-tools">
             <div class="set-ghead">
               <div>
                 <h3 class="set-gtitle">Sidebar tools</h3>
@@ -168,7 +178,7 @@
             </div>
           </div>
 
-          <div class="set-group">
+          <div class="set-group set-subpane" id="lsub-pane-dock">
             <h3 class="set-gtitle">Menu buttons</h3>
             <p class="set-gsub">Which buttons stay in the bottom dock.</p>
             <div id="dock-hide-list"></div>
@@ -178,7 +188,7 @@
                звіту. Тримаємо їх одним блоком у дві колонки, бо поруч їх
                і порівнюють; двадцять рядків у стовпчик — це чотири
                екрани гортання в розділі, де решта груп по вісім. -->
-          <div class="set-group">
+          <div class="set-group set-subpane" id="lsub-pane-report">
             <div class="set-ghead">
               <div>
                 <h3 class="set-gtitle">Report Builder</h3>
