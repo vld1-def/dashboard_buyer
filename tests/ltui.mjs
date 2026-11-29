@@ -160,14 +160,21 @@ const lg = await page.evaluate(async () => {
     link_urls: [{ website_url: 'https://r', adlabels: [{ name: 'ru_RU' }] }, { website_url: 'https://a', adlabels: [{ name: 'af_ZA' }] }],
     asset_customization_rules: [{ body_label: { name: 'ru_RU' }, customization_spec: { locales: [17] } }, { is_default: true, body_label: { name: 'af_ZA' }, customization_spec: { locales: [36] } }] } } }];
   ltEdit(1);
-  const rows = [...document.querySelectorAll('#lt-modal .lt-lang-row')].map(r => r.querySelector('.lt-lang-n').innerText.replace(/\s+/g, ' '));
-  const inp = document.querySelectorAll('#lt-modal .lt-lang-row')[1].querySelector('input');
+  const rows = [...document.querySelectorAll('#lt-modal .lt-cr-tab')].map(r => r.innerText.replace(/\s+/g, ' '));
+  document.querySelectorAll('#lt-modal .lt-cr-tab')[1].click();
+  const tabOn = document.querySelector('#lt-modal .lt-cr-tab.is-on').innerText;
+  const inp = document.querySelector('#lt-modal .lt-cr textarea');
   inp.value = 'RU edited'; inp.dispatchEvent(new Event('input'));
+  const cnt = document.querySelector('#lt-modal .lt-cr-cnt').textContent;
+  ltUtIns(0, '{acc}');
+  const hl = document.querySelector('#lt-modal .lt-cr-uthl').innerHTML;
   await ltEdSave();
   const b = (__upd[0] || {}).spec.ads[0].creative.asset_feed_spec.bodies;
-  return { rows, b };
+  return { rows, b, tabOn, cnt, hl, ut: (__upd[0] || {}).spec.ads[0].url_tags };
 });
 ok('мови оголошення видно, основна — першою', lg.rows.length === 2 && /af_ZA/.test(lg.rows[0]) && /default/i.test(lg.rows[0]) && /ru_RU/.test(lg.rows[1]), lg.rows);
+ok('мова — свій таб: клік відкриває її поля, лічильник символів', /ru_RU/.test(lg.tabOn) && lg.cnt === '9 / 125', [lg.tabOn, lg.cnt]);
+ok('URL parameters: кнопка вставляє {acc}, підсвітка макроса, зберігається', lg.ut === '{acc}' && /lt-tok/.test(lg.hl), [lg.ut, lg.hl]);
 ok('текст мови правиться й зберігається в шаблоні', lg.b && lg.b[0].text === 'RU edited' && lg.b[1].text === 'AF', lg.b);
 
 /* Дублікати кампаній з нумерацією, вибір Сторінки, копії оголошень. */

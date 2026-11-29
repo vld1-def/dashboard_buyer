@@ -982,8 +982,7 @@ function ltAdCard(d, i, o) {
         <div class="lt-ed-fields">
           <span class="lt-ed-meta">template creative: ${ltEsc(ltCreativeKind(d.creative))}${sets.length > 1 ? ' · in “' + ltEsc((sets[si] || {}).name || '?') + '”' : ''}</span>
         </div>
-        ${ltLangBlock(d, i)}
-        ${ltMediaBlock(d, i, (ltW.ads || []).length)}
+        ${ltCreoBlock(d, i, (ltW.ads || []).length)}
         <details class="lt-ed-more"><summary>Post ID instead (optional)</summary>
           <input class="lt-ed-in" value="${ltEsc(d.post_id || '')}" oninput="ltW.ads[${i}].post_id=this.value.trim()" placeholder="PAGEID_POSTID — a ready post the cabinet can use"></details>
       </div></div>`;
@@ -1229,6 +1228,140 @@ function ltMediaBlock(d, i, total) {
         `<option value="${c}"${(m.cta || 'LEARN_MORE') === c ? ' selected' : ''}>${c.replace(/_/g, ' ').toLowerCase()}</option>`).join('')}</select></label>
     </div>
     ${has && total > 1 ? `<button type="button" class="lt-md-all" onclick="ltMediaAll(${i})">Use this creative for all ${total} ads</button>` : ''}
+  </div>`;
+}
+
+/* ══ КРЕАТИВ ОГОЛОШЕННЯ — таби мов ══
+   «хочу щоб ти комфортніше це зробив з креативами в автозаливі»; «перший
+   варіант ок, тільки без правої колонки превю». Кожна мова — свій таб, поля
+   на всю ширину (нічого не обрізано), зліва відео, під ним дії. Перемикач
+   «одне відео на всі мови»: увімкнено — файл d.media на всі мови; вимкнено —
+   своє відео в табі кожної мови (d.lang_media). URL-параметри — з кнопками
+   вставки макросів і підсвіткою {acc}/{pixel} та {{…}} Facebook. */
+window.__ltTab = window.__ltTab || {};
+window.__ltOne = window.__ltOne || {};
+const LT_CTA_TXT = c => c.replace(/_/g, ' ').toLowerCase().replace(/^./, x => x.toUpperCase());
+function ltFlag(n) {
+  const cc = String(n || '').split(/[_-]/)[1] || '';
+  return /^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map(c => 127397 + c.charCodeAt(0))) : '🌐';
+}
+function ltUtHl(v) {
+  return ltEsc(v).replace(/\{\{[^{}]+\}\}/g, t => `<span class="lt-tok is-fb">${t}</span>`)
+    .replace(/(^|[^{])\{(acc|pixel)\}(?!\})/gi, (_m, pre, k) => `${pre}<span class="lt-tok">{${k}}</span>`);
+}
+window.ltUtIns = function (i, tok) {
+  const el = document.getElementById('lt-ut-' + i);
+  if (!el) return;
+  const a = el.selectionStart != null ? el.selectionStart : el.value.length, b = el.selectionEnd != null ? el.selectionEnd : a;
+  let v = el.value;
+  const ins = (v && a === v.length && !/[&?]$/.test(v) && /=$/.test(tok) ? '&' : '') + tok;
+  el.value = v.slice(0, a) + ins + v.slice(b);
+  el.focus(); el.selectionStart = el.selectionEnd = a + ins.length;
+  el.dispatchEvent(new Event('input'));
+};
+window.ltUtIn = function (i, el) {
+  ltW.ads[i].url_tags = el.value.trim();
+  const hl = el.parentNode.querySelector('.lt-cr-uthl');
+  if (hl) { hl.innerHTML = ltUtHl(el.value); hl.hidden = !el.value.trim(); }
+};
+window.ltCreoOne = function (i, on) {
+  const d = ltW.ads[i];
+  if (on) { if (d.lang_media && Object.keys(d.lang_media).length && !confirm('Drop the separate videos of each language and use one video for all?')) { ltRepaintW(); return; }
+    delete d.lang_media; delete __ltOne[i]; }
+  else __ltOne[i] = false;
+  ltRepaintW();
+};
+window.ltCreoCta = function (i, v) {
+  const d = ltW.ads[i];
+  if (ltIsLang(d)) d.creative.asset_feed_spec.call_to_action_types = [v];
+  else ltMd(i).cta = v;
+};
+window.ltCreoCopyAll = function (i, k) {
+  const ls = (window.__ltLang || {})[i] || [], L = ls[k];
+  if (!L) return;
+  ls.forEach((o, j) => {
+    if (j === k) return;
+    if (o.body && L.body) o.body.text = L.body.text;
+    if (o.title && L.title) o.title.text = L.title.text;
+    if (o.link && L.link) o.link.website_url = L.link.website_url;
+  });
+  ltRepaintW();
+  toast('Text, headline and link copied to every language', 'ok', 2200);
+};
+const ltCnt = `this.closest('.lt-cr-f').querySelector('.lt-cr-cnt').textContent=this.value.length+' / 125'`;
+function ltCreoThumb(f) {
+  if (!f) return '';
+  if (f.drive_id) return 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(f.drive_id) + '&sz=w400';
+  const r = (typeof lcRows !== 'undefined' ? lcRows : []).find(x => x.path === f.path);
+  return r ? (lcUrls[r.kind === 'image' ? r.path : r.thumb_path] || '') : '';
+}
+function ltCreoBlock(d, i, total) {
+  const lang = ltIsLang(d);
+  const langs = lang ? ltLangs(d) : [];
+  if (lang) { window.__ltLang = window.__ltLang || {}; window.__ltLang[i] = langs; }
+  const k = Math.min(Number(__ltTab[i]) || 0, Math.max(0, langs.length - 1));
+  const L = langs[k];
+  const m = d.media || ltAdDefaults(d);
+  const lm = d.lang_media || {};
+  const one = !lang || (__ltOne[i] === false ? false : !Object.keys(lm).length);
+  const per = lang && !one;
+  const f0 = per ? lm[L.n] : m;
+  const f = f0 && (f0.path || f0.drive_id) ? f0 : null;
+  const la = per ? `'${ltEsc(L.n)}'` : `''`;
+  const upAct = per ? `ltLangPick(${i}, ${la}, this)` : `ltMediaPick(${i}, this)`;
+  const accept = per ? 'video/*' : 'video/*,image/*';
+  const th = ltCreoThumb(f);
+  const fname = f ? (f.name || String(f.path || '').split('/').pop()) : '';
+  const slot = f
+    ? `<div class="lt-cr-vid${th ? ' has-th' : ''}"${th ? ` style="background-image:url('${ltEsc(th)}')"` : ''}>
+        <span class="lt-cr-pl">${f.kind === 'image' ? '▣' : '▶'}</span>
+        <span class="lt-cr-vbt"><label title="Replace">⟳<input type="file" accept="${accept}" hidden onchange="${upAct}"></label><button type="button" title="Remove" onclick="${per ? `ltLangDrop(${i}, ${la})` : `ltMediaDrop(${i})`}">✕</button></span>
+        <span class="lt-cr-cap"><span class="lt-md-name">${f.drive_id ? '<em class="lt-md-drv">Drive</em>' : ''}${ltEsc(fname)}</span>${f.size ? `<small>${(f.size / 1048576).toFixed(1)} MB</small>` : ''}</span></div>`
+    : `<label class="lt-cr-vid is-empty"><input type="file" accept="${accept}" hidden onchange="${upAct}">
+        <span class="lt-cr-up">↑</span><b>${per ? 'Video for ' + ltEsc(L.n) : 'Upload video or image'}</b>
+        <small>${lang ? 'No file — the template’s own videos are copied from its cabinet while it is alive' : 'No file — the template’s creative (' + ltEsc(ltCreativeKind(d.creative)) + ') is used'}</small></label>`;
+  const ctaCur = lang ? (((d.creative.asset_feed_spec || {}).call_to_action_types || [])[0] || '') : (m.cta || '');
+  const ctaList = LT_CTA.includes(ctaCur) || !ctaCur ? LT_CTA : [ctaCur, ...LT_CTA];
+  const ctaSel = `<select class="lt-ed-in" onchange="ltCreoCta(${i}, this.value)">${ctaList.map(c =>
+    `<option value="${c}"${(ctaCur || 'LEARN_MORE') === c ? ' selected' : ''}>${LT_CTA_TXT(c)}</option>`).join('')}</select>`;
+  const tx = lang ? (L.body ? L.body.text : '') : (m.text || '');
+  const fld = lang
+    ? { tx: `oninput="__ltLang[${i}][${k}].body.text=this.value;${ltCnt}" ${L.body ? '' : 'disabled'}`,
+        ti: `value="${ltEsc(L.title ? L.title.text : '')}" oninput="__ltLang[${i}][${k}].title.text=this.value" ${L.title ? '' : 'disabled'}`,
+        li: `value="${ltEsc(L.link ? L.link.website_url : '')}" oninput="__ltLang[${i}][${k}].link.website_url=this.value.trim()" ${L.link ? '' : 'disabled'}` }
+    : { tx: `oninput="ltMd(${i}).text=this.value;${ltCnt}"`,
+        ti: `value="${ltEsc(m.title || '')}" oninput="ltMd(${i}).title=this.value"`,
+        li: `value="${ltEsc(m.link || '')}" oninput="ltMd(${i}).link=this.value.trim()"` };
+  const ut = d.url_tags !== undefined && d.url_tags !== null ? String(d.url_tags) : String((d.creative || {}).url_tags || '');
+  const tabs = lang ? `<div class="lt-cr-tabs">${langs.map((o, j) => `<button type="button" class="lt-cr-tab${j === k ? ' is-on' : ''}" onclick="__ltTab[${i}]=${j};ltRepaintW()">
+        <span class="lt-cr-fl">${ltFlag(o.n)}</span><span class="lt-lang-n">${ltEsc(o.n)}</span>${o.def ? '<em>default</em>' : ''}${lm[o.n] ? '<i class="lt-cr-dot" title="own video"></i>' : ''}</button>`).join('')}
+      <span class="lt-cr-sp"></span>
+      <label class="lt-cr-sw"><input type="checkbox" ${one ? 'checked' : ''} onchange="ltCreoOne(${i}, this.checked)"><i></i>One video for all languages</label></div>` : '';
+  return `<div class="lt-cr lt-md">
+    ${tabs}
+    <div class="lt-cr-body">
+      ${slot}
+      <div class="lt-cr-fs">
+        <label class="lt-cr-f"><span>Primary text <em class="lt-cr-cnt">${tx.length} / 125</em></span><textarea class="lt-ed-in" rows="3" ${fld.tx}>${ltEsc(tx)}</textarea></label>
+        <div class="lt-cr-2">
+          <label class="lt-cr-f"><span>Headline</span><input class="lt-ed-in" ${fld.ti}></label>
+          <label class="lt-cr-f"><span>Button</span>${ctaSel}</label>
+        </div>
+        <label class="lt-cr-f" title="{acc} — the cabinet ID, {pixel} — the pixel of the ad set. Filled in at launch."><span>Link <i class="lt-ut-h">{acc} {pixel}</i></span><input class="lt-ed-in" placeholder="https://pwa.example/?acc={acc}&px={pixel}" ${fld.li}></label>
+        <div class="lt-cr-acts">
+          <button type="button" class="lt-md-btn is-ac" onclick="lcPickFor(${i}, ${la})">▣ From library</button>
+          <label class="lt-md-btn">↑ Upload<input type="file" accept="${accept}" hidden onchange="${upAct}"></label>
+          ${lang && langs.length > 1 ? `<button type="button" class="lt-md-btn" onclick="ltCreoCopyAll(${i}, ${k})">Copy text to all languages</button>` : ''}
+          ${f && !per && total > 1 ? `<button type="button" class="lt-md-btn" onclick="ltMediaAll(${i})">Use for all ${total} ads</button>` : ''}
+        </div>
+      </div>
+    </div>
+    <div class="lt-cr-ut">
+      <div class="lt-cr-uth"><span>URL parameters</span><span class="lt-cr-sp"></span>${['{acc}', '{pixel}', '{{campaign.name}}', '{{adset.name}}', '{{ad.name}}', '{{placement}}'].map(t =>
+        `<button type="button" class="lt-cr-ins" onclick="ltUtIns(${i}, '${t}')">+ ${t}</button>`).join('')}</div>
+      <input id="lt-ut-${i}" class="lt-ed-in lt-cr-utin" value="${ltEsc(ut)}" oninput="ltUtIn(${i}, this)" placeholder="utm_source=fb&sub1={acc}&sub2={pixel}&sub3={{ad.id}}" spellcheck="false">
+      <div class="lt-cr-uthl"${ut.trim() ? '' : ' hidden'}>${ltUtHl(ut)}</div>
+    </div>
   </div>`;
 }
 
