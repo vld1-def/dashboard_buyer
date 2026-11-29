@@ -61,7 +61,7 @@ const CORS = {
 };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-const FN_VERSION = '2026-11-29.12';
+const FN_VERSION = '2026-11-29.13';
 const DEADLINE_MS = 120_000;
 const MAX_ADSETS = 20;
 const MAX_ADS = 60;
@@ -723,6 +723,7 @@ Deno.serve(async (req) => {
 
   const setMap = new Map<string, string>();
   let setsMade = 0, adsMade = 0, timedOut = false;
+  let multiBad = false;   // Multi-advertiser OPT_OUT відкинуто цим кабінетом — далі без нього
   /* ── СВІЙ КРЕАТИВ: файл зі сховища launch-media → у кабінет ──
      Картинка — байтами в adimages (image_hash). Відео — посиланням у
      advideos (Facebook качає сам), потім чекаємо, поки обробить, і
@@ -979,16 +980,21 @@ Deno.serve(async (req) => {
            знімає contextual_multi_ads.enroll_status = OPT_OUT на креативі.
            Якщо Facebook поля не прийме — креатив усе одно створюємо без нього
            і кажемо про це в попередженнях, а не валимо залив. */
-        if (!cr.creative_id && !cr.contextual_multi_ads && (body?.overrides || {}).multi_ads !== true) cr = { ...cr, contextual_multi_ads: { enroll_status: 'OPT_OUT' } };
+        if (!multiBad && !cr.creative_id && !cr.contextual_multi_ads && (body?.overrides || {}).multi_ads !== true) cr = { ...cr, contextual_multi_ads: { enroll_status: 'OPT_OUT' } };
         const makeCr = async (): Promise<string> => {
           if (cr.creative_id) return String(cr.creative_id);
           for (let w = 0; ; w++) {
             try { return String((await graph(act + '/adcreatives', T.token, cr, 'POST')).id || ''); }
             catch (e) {
               const m = String((e as Error).message);
-              if (cr.contextual_multi_ads && /contextual_multi_ads|enroll_status/i.test(m) && w < 6) {
+              /* «0/9 ads»: Facebook відповідав на це поле не «невідоме поле»,
+                 а «Permissions error» — і не створювався жоден креатив, навіть
+                 заготовка. Тож при БУДЬ-ЯКІЙ помилці з цим полем пробуємо
+                 без нього, а далі в цьому запуску вже не ставимо. */
+              if (cr.contextual_multi_ads && w < 6) {
                 delete cr.contextual_multi_ads;
-                warns.push(label + ': Facebook did not take “Multi-advertiser ads: off” — check that box in Ads Manager (' + m.slice(0, 140) + ')');
+                if (!multiBad) warns.push('Facebook did not take “Multi-advertiser ads: off” in this cabinet — untick it in Ads Manager (' + m.slice(0, 140) + ')');
+                multiBad = true;
                 continue;
               }
               // Відео ще обробляється — чекаємо й пробуємо ще.
@@ -1092,12 +1098,13 @@ Deno.serve(async (req) => {
       else if (cp.how === 'none') throw new Error('its creative has neither a post nor a description to copy');
       else {
         const prm: Json = { ...cp.params };
-        if (!prm.contextual_multi_ads && (body?.overrides || {}).multi_ads !== true) prm.contextual_multi_ads = { enroll_status: 'OPT_OUT' };
+        if (!multiBad && !prm.contextual_multi_ads && (body?.overrides || {}).multi_ads !== true) prm.contextual_multi_ads = { enroll_status: 'OPT_OUT' };
         try { creativeId = String((await graph(act + '/adcreatives', T.token, prm, 'POST')).id || ''); }
         catch (e) {
-          if (!prm.contextual_multi_ads || !/contextual_multi_ads|enroll_status/i.test(String((e as Error).message))) throw e;
+          if (!prm.contextual_multi_ads) throw e;
           delete prm.contextual_multi_ads;
-          warns.push(String(ad.name || 'ad') + ': Facebook did not take “Multi-advertiser ads: off” — check that box in Ads Manager');
+          if (!multiBad) warns.push('Facebook did not take “Multi-advertiser ads: off” in this cabinet — untick it in Ads Manager');
+          multiBad = true;
           creativeId = String((await graph(act + '/adcreatives', T.token, prm, 'POST')).id || '');
         }
       }

@@ -517,7 +517,8 @@ function ltCabStatus(id) {
     const ok = x.runs.filter(q => q.ok).length;
     const tip = x.runs.map(q => q.ok ? ((q.j.problems || []).concat(ltLoud(q.j.warnings)).join('\n') || 'ok') : q.error).join('\n');
     const ads = x.runs.filter(q => q.ok && q.j.ads).reduce((a, q) => [a[0] + q.j.ads.made, a[1] + q.j.ads.of], [0, 0]);
-    return `<span class="lt-st ${ok === x.runs.length ? 'is-ok' : 'is-fail'}" title="${ltEsc(tip)}">${ok}/${x.runs.length} launched${ads[1] ? ' · ' + ads[0] + '/' + ads[1] + ' ads' : ''}</span>`;
+    const st = ok !== x.runs.length || (ads[1] && !ads[0]) ? 'is-fail' : ads[0] < ads[1] ? 'is-warn' : 'is-ok';
+    return `<span class="lt-st ${st}" title="${ltEsc(tip)}">${ok}/${x.runs.length} launched${ads[1] ? ' · ' + ads[0] + '/' + ads[1] + ' ads' : ''}</span>`;
   }
   if (!ltCabReady(id)) return '<span class="lt-st is-warn">no app</span>';
   return '<span class="lt-st is-ok">ready</span>';
