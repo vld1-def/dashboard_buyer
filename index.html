@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 29.11 13:40">
+  <meta name="build" content="build 29.11 13:45">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9229,10 +9229,6 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
 .lt-pv-app-hit img { width: 28px; height: 28px; border-radius: 7px; flex: 0 0 auto; }
 .lt-pv-app-hit b { font: 700 12px Inter, sans-serif; color: var(--text-main); }
 .lt-pv-app-hit small { font: 600 10.5px ui-monospace, monospace; color: var(--text-muted); margin-left: auto; }
-.lt-pv-own { display: flex; flex-wrap: wrap; gap: 5px; flex: 1 1 100%; }
-.lt-pv-own-b { height: 26px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--btn-bd, #26262f); background: var(--btn-bg, #15151c); color: var(--btn-fg, #c9c9d4); font: 700 11px Inter, sans-serif; }
-.lt-pv-own-b i { font-style: normal; color: var(--text-muted); font-size: 9.5px; margin-left: 3px; }
-.lt-pv-own-b:hover, .lt-pv-own-b.is-on { border-color: rgba(139,92,246,.55); color: #fff; }
   </style>
   <link rel="stylesheet" href="tw.css?v=78b84dcb27">
 </head>
@@ -9493,7 +9489,7 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 13:40</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 13:45</div>
     </div>
   </aside>
 
@@ -44951,38 +44947,12 @@ function ltPvAppBox(id) {
     <input class="lt-ed-in lt-pv-app-q" placeholder="Google Play name, package or link — or the Facebook App ID" value="${ltEsc(ltCur.appQ[id] || '')}"
       oninput="ltCur.appQ['${id}']=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();ltAppSearch('${id}')}" ${dis}>
     <button type="button" class="lt-md-btn" onclick="ltAppSearch('${id}')" ${dis}>Search</button>
-    ${ltOwnApps && ltOwnApps.length ? `<div class="lt-pv-own">${ltOwnApps.map((a, k) => `<button type="button" class="lt-pv-own-b${ltCur.appQ[id] === a.pkg ? ' is-on' : ''}"
-        title="${ltEsc(a.pkg)}" onclick="ltAppOwn('${id}', ${k})" ${dis}>${ltEsc(a.name)}${a.geo ? ` <i>${ltEsc(a.geo)}</i>` : ''}</button>`).join('')}</div>` : ''}
     ${hits === 'busy' ? '<em>searching…</em>' : typeof hits === 'string' ? `<em>${ltEsc(hits)}</em>` : ''}
     ${Array.isArray(hits) ? `<div class="lt-pv-app-hits">${hits.length ? hits.map((a, k) => `<button type="button" class="lt-pv-app-hit" onclick="ltAppPick('${id}', ${k})">
         ${a.icon ? `<img src="${ltEsc(a.icon)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<b>${ltEsc(a.name)}</b><small>${ltEsc((a.url.match(/id=([\w.]+)/) || [])[1] || a.store)}</small></button>`).join('')
       : `<em>nothing found${(ltCur.appNote || {})[id] ? ' — ' + ltEsc(ltCur.appNote[id]) : ''}. Paste the Facebook App ID (digits) instead</em>`}</div>` : ''}
   </div>`;
 }
-/* ТВОЇ ПРІЛКИ — з вікна Apps (воронки з позначкою APP і package з Play
-   Market), робочі, спершу гео шаблону. «а воно може само підтягувати
-   доступні прілки?» Клік — пошук у Facebook за package; знайшлась одна —
-   вибрана одразу. */
-let ltOwnApps = null;
-async function ltOwnAppsLoad() {
-  if (ltOwnApps) return;
-  try {
-    const { data } = await sb.from('funnels_mapping').select('funnel_name,geo,app_id,status,app_gone_since').eq('is_app', true);
-    const geos = new Set(String((ltCur && ltCur.countries) || '').toUpperCase().split(/[\s,]+/).filter(Boolean));
-    const seen = new Set();
-    ltOwnApps = (data || []).filter(f => f.app_id && /\./.test(f.app_id) && f.status !== 'ban' && !f.app_gone_since)
-      .filter(f => { const k = String(f.app_id); if (seen.has(k)) return false; seen.add(k); return true; })
-      .map(f => ({ name: String(f.funnel_name || f.app_id).replace(/\s*\[[^\]]*\]\s*$/, ''), pkg: String(f.app_id), geo: String(f.geo || '').toUpperCase() }))
-      .sort((a, b) => Number(geos.has(b.geo)) - Number(geos.has(a.geo)) || a.name.localeCompare(b.name));
-  } catch (e) { ltOwnApps = []; }
-}
-window.ltAppOwn = async function (id, k) {
-  const a = (ltOwnApps || [])[k]; if (!a) return;
-  ltCur.appQ[id] = a.pkg;
-  await ltAppSearch(id);
-  const hits = ltCur.appHits[id];
-  if (Array.isArray(hits) && hits.length === 1) ltAppPick(id, 0);
-};
 window.ltAppSearch = async function (id) {
   const q = String((ltCur.appQ || {})[id] || '').trim();
   if (q.length < 2) return;
@@ -45019,7 +44989,6 @@ window.ltPreview = async function () {
   if (ltBusy) return;
   // Сторінки кабінетів приходять з перевірки — без неї вибору не буде.
   if ([...ltCur.picked].some(id => !ltCur.pagesOf[id])) await ltCheck();
-  if (ltCur.hasApp) await ltOwnAppsLoad();
   const ids = ltLaunchable();
   const all = ltNumbered(String(ltCur.name || '').trim() || ltCur.r.name, ids.length * ltCur.camps);
   ids.forEach((id, k) => { ltCur.names[id] = all.slice(k * ltCur.camps, (k + 1) * ltCur.camps); });

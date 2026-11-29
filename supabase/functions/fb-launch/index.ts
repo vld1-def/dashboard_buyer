@@ -61,7 +61,7 @@ const CORS = {
 };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-const FN_VERSION = '2026-11-29.4';
+const FN_VERSION = '2026-11-29.5';
 const DEADLINE_MS = 120_000;
 const MAX_ADSETS = 20;
 const MAX_ADS = 60;
@@ -554,8 +554,16 @@ Deno.serve(async (req) => {
     const pkg = q.match(/[?&]id=([\w.]+)/);
     if (pkg) q = pkg[1];
     if (q.length < 2) return reply({ ok: true, mode: 'app_search', apps: [] });
+    /* Номер апки Facebook віддає в unique_id (не в app_id, як очікували):
+       «Facebook found 10 without an app id (unique_id,name,icon_url,url,
+       store,search_source_store → Tower Crash…)». Беремо, коли це число. */
+    const fbId = (x: Json) => {
+      const v = String(x.app_id || x.fb_app_id || (x.app && x.app.id) || x.unique_id || '');
+      const m = v.match(/(\d{8,20})/);
+      return m ? m[1] : '';
+    };
     const mapOne = (x: Json) => ({
-      id: String(x.app_id || x.fb_app_id || (x.app && x.app.id) || ''), name: String(x.name || ''),
+      id: fbId(x), raw: String(x.unique_id || ''), name: String(x.name || ''),
       url: String(x.url || x.store_url || ''), icon: String(x.icon_url || ''),
       store: String(x.search_source_store || x.store || store), pkg: String(x.unique_id || x.store_id || '') });
     /* FACEBOOK APP ID (лише цифри) — напряму: «пошук не знайшов, але бот
@@ -585,9 +593,9 @@ Deno.serve(async (req) => {
     }
     /* Нічого з app id: кажемо, що саме відповів Facebook, — інакше
        «нічого не знайдено» і «знайшов, але без id» виглядають однаково. */
-    const seen = raw.slice(0, 3).map(x => Object.keys(x).join(',') + ' → ' + String(x.name || x.unique_id || '')).join(' | ');
+    const seen = raw.slice(0, 3).map(x => String(x.name || '') + ' = ' + String(x.unique_id || '?')).join(' | ');
     return reply({ ok: !lastErr || raw.length > 0, mode: 'app_search', apps: [],
-      note: raw.length ? 'Facebook found ' + raw.length + ' without an app id (' + seen + ')' : (lastErr ? 'Facebook: ' + lastErr : 'Facebook found nothing for: ' + tries.join(', ')),
+      note: raw.length ? 'Facebook found ' + raw.length + ' but with no app number (' + seen + ')' : (lastErr ? 'Facebook: ' + lastErr : 'Facebook found nothing for: ' + tries.join(', ')),
       error: lastErr && !raw.length ? lastErr : undefined });
   }
 
