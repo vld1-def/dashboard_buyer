@@ -61,7 +61,7 @@ const CORS = {
 };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-const FN_VERSION = '2026-11-29.1';
+const FN_VERSION = '2026-11-29.2';
 const DEADLINE_MS = 120_000;
 const MAX_ADSETS = 20;
 const MAX_ADS = 60;
@@ -197,7 +197,7 @@ type Fix = { pixel?: string; page?: string; pageName?: string; lost?: string[]; 
                 щоб при заливі ти бачив цю апку». apps — що кабінет може
                 рекламувати; app — та, що піде в адсети замість апки шаблону. */
              pixels?: { id: string; name: string }[];
-             apps?: { id: string; name: string; store: Json }[]; app?: string; appName?: string; appStore?: string; appFrom?: string; appStoreFrom?: string };
+             apps?: { id: string; name: string; store: Json }[]; appsErr?: string; app?: string; appName?: string; appStore?: string; appFrom?: string; appStoreFrom?: string };
 
 const pixels0 = (spec: Json): string[] => [...new Set((spec.adsets || []).map((a: Json) => String(a.promoted_object?.pixel_id || '')).filter(Boolean))] as string[];
 const pageOf = (cr: Json): string => {
@@ -320,7 +320,7 @@ async function preflight(spec: Json, T: { token: string; currency: string; statu
     } catch (e) { listErr = String((e as Error).message || e).slice(0, 220); }
     const tplApp = apps[0];
     const tplStore = String((adsets.find(a => a.promoted_object?.application_id)?.promoted_object || {}).object_store_url || '');
-    if (!list) checks.push({ level: 'unknown', text: 'apps: could not read which apps this cabinet can advertise' + (listErr ? ' (' + listErr + ')' : '') });
+    if (!list) { fix.appsErr = listErr || 'Facebook did not answer'; checks.push({ level: 'unknown', text: 'apps: could not read which apps this cabinet can advertise' + (listErr ? ' (' + listErr + ')' : '') }); }
     else {
       fix.apps = list;
       const has = (id: string) => list!.some(x => x.id === id);
@@ -367,6 +367,10 @@ function shape(spec: Json, ov: Json, fix: Fix, same: boolean): { camp: Json; ads
     if (countries.length && a.targeting) a.targeting.geo_locations = { countries };
     if (!same && a.targeting) { delete a.targeting.custom_audiences; delete a.targeting.excluded_custom_audiences; }
     if (fix.pixel && a.promoted_object?.pixel_id) a.promoted_object.pixel_id = fix.pixel;
+    /* Подія оптимізації адсету — та, що вибрали при запуску (як у Ads
+       Manager: апка/піксель і подія — в адсеті). */
+    if (ov?.event && a.promoted_object?.custom_event_type && /^[A-Z_]{3,40}$/.test(String(ov.event)))
+      a.promoted_object.custom_event_type = String(ov.event);
     if (fix.app && fix.app !== fix.appFrom && a.promoted_object?.application_id) {
       a.promoted_object.application_id = fix.app;
       if (fix.appStore) a.promoted_object.object_store_url = fix.appStore;
@@ -539,7 +543,9 @@ Deno.serve(async (req) => {
     const pf = await preflight(spec, T, tgt, same, String(body.page_id || '').trim(), String(body.app_id || '').trim(), String(body.pixel_id || '').trim());
     if (body.check) return reply({ ok: true, mode: 'check', target_account: tgt, sample, checks: pf.checks,
       pages: pf.fix.pages || [], page: pf.fix.page || '', pages_err: pf.fix.pagesErr || '',
-      apps: (pf.fix.apps || []).map(a => ({ id: a.id, name: a.name })), app: pf.fix.app || '',
+      apps: (pf.fix.apps || []).map(a => ({ id: a.id, name: a.name })), app: pf.fix.app || '', apps_err: pf.fix.appsErr || '',
+      has_app: (spec.adsets || []).some((a: Json) => a.promoted_object?.application_id),
+      event: String(((spec.adsets || []).find((a: Json) => a.promoted_object?.custom_event_type) || {}).promoted_object?.custom_event_type || ''),
       pixels: pf.fix.pixels || [], pixel: pf.fix.pixel || (pixels0(spec)[0] || '') });
     const bad = pf.checks.filter(c => c.level === 'fail');
     if (bad.length) return reply({ error: 'not launched: ' + bad.map(c => c.text).join('; '), checks: pf.checks }, 409);

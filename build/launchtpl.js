@@ -326,6 +326,10 @@ window.ltCheck = async function () {
         ltCur.appsOf = ltCur.appsOf || {}; ltCur.appFor = ltCur.appFor || {};
         ltCur.pixelsOf = ltCur.pixelsOf || {}; ltCur.pixelFor = ltCur.pixelFor || {};
         ltCur.appsOf[id] = Array.isArray(r.j.apps) ? r.j.apps : [];
+        ltCur.appsErr = ltCur.appsErr || {}; ltCur.appsErr[id] = r.j.apps_err || '';
+        ltCur.hasApp = !!r.j.has_app;
+        ltCur.eventFor = ltCur.eventFor || {};
+        if (!ltCur.eventFor[id] && r.j.event) ltCur.eventFor[id] = r.j.event;
         if (!ltCur.appFor[id] && r.j.app) ltCur.appFor[id] = r.j.app;
         ltCur.pixelsOf[id] = Array.isArray(r.j.pixels) ? r.j.pixels : [];
         if (!ltCur.pixelFor[id] && r.j.pixel) ltCur.pixelFor[id] = r.j.pixel;
@@ -369,6 +373,29 @@ function ltLaunchSpec() {
   const sp = JSON.parse(JSON.stringify(ltCur.spec || ltCur.r.spec || {}));
   sp.ads = (sp.ads || []).filter((d, i) => !ltCur.off.has('a' + i));
   return sp;
+}
+/* РЯДОК «AD SET»: апка, піксель і подія — там само, де їх вибирають у
+   Ads Manager. «а де ми питаємо про прілку? вона в адсеті, і там подію
+   вибираємо». Списки — те, що Facebook віддав для ЦЬОГО кабінета;
+   не віддав — пишемо чому, а не мовчимо. Подія — з шаблону, можна змінити. */
+const LT_EVENTS = ['PURCHASE', 'COMPLETE_REGISTRATION', 'ADD_PAYMENT_INFO', 'INITIATED_CHECKOUT', 'LEAD', 'START_TRIAL', 'SUBSCRIBE', 'ACHIEVEMENT_UNLOCKED', 'LEVEL_ACHIEVED', 'CONTENT_VIEW', 'OTHER'];
+function ltPvAdsetRow(id) {
+  const apps = (ltCur.appsOf || {})[id] || [], pixels = (ltCur.pixelsOf || {})[id] || [];
+  const ev = (ltCur.eventFor || {})[id] || '';
+  const err = (ltCur.appsErr || {})[id] || '';
+  const dis = ltBusy ? 'disabled' : '';
+  const hasPx = (ltCur.spec.adsets || []).some(a => a.promoted_object && a.promoted_object.pixel_id);
+  if (!ltCur.hasApp && !hasPx && !ev) return '';
+  const sel = (arr, cur, set) => `<select class="lt-ed-in" onchange="${set}['${id}']=this.value" ${dis}>${arr.map(o =>
+    `<option value="${ltEsc(o.id)}"${cur === o.id ? ' selected' : ''}>${ltEsc(o.name)}</option>`).join('')}</select>`;
+  const evs = LT_EVENTS.includes(ev) || !ev ? LT_EVENTS : [ev, ...LT_EVENTS];
+  return `<div class="lt-pv-adset"><span class="lt-pv-adset-h">Ad set</span>
+    ${ltCur.hasApp ? `<label class="lt-pv-page"><span>App</span>${apps.length ? sel(apps, (ltCur.appFor || {})[id], 'ltCur.appFor')
+      : `<em title="${ltEsc(err)}">${err ? 'no app list — Facebook: ' + ltEsc(err.slice(0, 90)) : 'this cabinet sees no app — share the app to it'}</em>`}</label>` : ''}
+    ${hasPx ? `<label class="lt-pv-page"><span>Pixel</span>${pixels.length ? sel(pixels, (ltCur.pixelFor || {})[id], 'ltCur.pixelFor') : '<em>no pixel list</em>'}</label>` : ''}
+    ${ev ? `<label class="lt-pv-page"><span>Event</span><select class="lt-ed-in" onchange="ltCur.eventFor['${id}']=this.value" ${dis}>${evs.map(e =>
+      `<option value="${e}"${ev === e ? ' selected' : ''}>${e.toLowerCase().replace(/_/g, ' ')}</option>`).join('')}</select></label>` : ''}
+  </div>`;
 }
 window.ltPvToggle = function (k, on) { if (on) ltCur.off.delete(k); else ltCur.off.add(k); ltPaintPreview(); };
 /* Правки цього запуску — у шаблон, якщо людина хоче їх лишити. */
@@ -420,13 +447,8 @@ function ltPaintPreview() {
               `<option value="${ltEsc(p.id)}"${ltCur.pageFor[id] === p.id ? ' selected' : ''}>${ltEsc(p.name)}</option>`).join('')}</select>`
               : `<em${ltCur.pagesErr && ltCur.pagesErr[id] ? ` title="${ltEsc(ltCur.pagesErr[id])}"` : ''}>no page list${
                   ltCur.pagesErr && ltCur.pagesErr[id] ? ' — Facebook: ' + ltEsc(ltCur.pagesErr[id].slice(0, 90)) : ' — ads try the template’s page'}</em>`}</label>
-          ${((ltCur.appsOf || {})[id] || []).length ? `<label class="lt-pv-page"><span>App</span>
-            <select class="lt-ed-in" onchange="ltCur.appFor['${id}']=this.value" ${ltBusy ? 'disabled' : ''}>${ltCur.appsOf[id].map(a =>
-              `<option value="${ltEsc(a.id)}"${ltCur.appFor[id] === a.id ? ' selected' : ''}>${ltEsc(a.name)}</option>`).join('')}</select></label>` : ''}
-          ${((ltCur.pixelsOf || {})[id] || []).length ? `<label class="lt-pv-page"><span>Pixel</span>
-            <select class="lt-ed-in" onchange="ltCur.pixelFor['${id}']=this.value" ${ltBusy ? 'disabled' : ''}>${ltCur.pixelsOf[id].map(p =>
-              `<option value="${ltEsc(p.id)}"${ltCur.pixelFor[id] === p.id ? ' selected' : ''}>${ltEsc(p.name)}</option>`).join('')}</select></label>` : ''}
           ${x.runs ? `<span class="lt-st ${x.runs.every(q => q.ok) ? 'is-ok' : 'is-warn'}">${x.runs.filter(q => q.ok).length}/${x.runs.length} launched</span>` : ''}</div>
+        ${ltPvAdsetRow(id)}
         ${(ltCur.names[id] || []).map((n, k) => {
           const run = x.runs && x.runs[k];
           return `<div class="lt-pv-row"><span class="lt-pv-n">${k + 1}</span>
@@ -469,7 +491,7 @@ window.ltLaunch = async function () {
     for (let k = 0; k < names.length; k++) {
       ltPaintPreview();
       try {
-        const r = await ltFn({ spec, target_account: id, name: names[k], overrides: ov, page_id: ltCur.pageFor[id] || '',
+        const r = await ltFn({ spec, target_account: id, name: names[k], overrides: { ...ov, event: (ltCur.eventFor || {})[id] || '' }, page_id: ltCur.pageFor[id] || '',
                                app_id: (ltCur.appFor || {})[id] || '', pixel_id: (ltCur.pixelFor || {})[id] || '' });
         runs[k] = r.ok ? { ok: true, j: r.j } : { ok: false, error: r.j.error || 'HTTP ' + r.status };
         if (r.ok) good++;

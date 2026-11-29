@@ -308,4 +308,36 @@ ok('назва підпапки (гео) на прев\'ю, у вкладено�
 ok('вибір з Drive ставить файл Drive на оголошення, без завантаження', gd.media.drive_id === 'f1' && gd.media.kind === 'video' && !gd.media.path, gd.media);
 ok('у запуск ідуть файл Drive і ключ Drive', gd.key === 'KEY9' && gd.sentMedia && gd.sentMedia.drive_id === 'f1', gd);
 
+/* РЯДОК «AD SET» У PREVIEW: апка й подія (шаблон на апку). Один кабінет
+   бачить дві апки — вибір; другий не віддав список — видно причину. */
+const ad = await page.evaluate(async () => {
+  const APP = { v: 1, source_account: '111', currency: 'USD',
+    campaign: { id: '901', name: 'App', objective: 'OUTCOME_APP_PROMOTION', daily_budget: '2000' },
+    adsets: [{ id: 's1', name: 'set', targeting: { geo_locations: { countries: ['TJ'] } },
+      promoted_object: { application_id: '159', object_store_url: 'http://play.google.com/store/apps/details?id=x', custom_event_type: 'PURCHASE' } }],
+    ads: [{ id: 'a1', name: 'TJ_1', adset_id: 's1', creative: { effective_object_story_id: '77_88' } }] };
+  ltRows.push({ id: 2, name: 'App tpl', geo: 'TJ', source_account: '111', source_campaign: '901', spec: APP, uses: 0, created_at: '2026-11-20T10:00:00Z' });
+  const real = window.fetch;
+  window.fetch = async (url, opt) => {
+    if (!String(url).includes('/functions/v1/fb-launch')) return real(url, opt);
+    const b = JSON.parse(opt.body); window.__calls.push(b);
+    const J = o => new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (b.check) return J(b.target_account === '222'
+      ? { ok: true, checks: [], has_app: true, event: 'PURCHASE', apps: [{ id: '159', name: 'Old app' }, { id: '777', name: 'Shared via bot' }], app: '159' }
+      : { ok: true, checks: [], has_app: true, event: 'PURCHASE', apps: [], apps_err: 'no permission' });
+    return J({ ok: true, mode: 'launch', complete: true, adsets: { made: 1, of: 1 }, ads: { made: 1, of: 1 }, problems: [] });
+  };
+  ltPaintList(); ltOpen(2); ltPick('222', true); ltPick('333', true);
+  await ltCheck(); await ltPreview();
+  const rows = [...document.querySelectorAll('.lt-pv-adset')].map(x => x.innerText.replace(/\s+/g, ' '));
+  ltCur.appFor['222'] = '777'; ltCur.eventFor['222'] = 'COMPLETE_REGISTRATION';
+  __calls.length = 0;
+  await ltLaunch();
+  const call = __calls.find(c => !c.check && c.target_account === '222') || {};
+  return { rows, app: call.app_id, ev: call.overrides && call.overrides.event };
+});
+ok('Preview: рядок Ad set з апками кабінета й подією', ad.rows.length === 2 && /Shared via bot/.test(ad.rows[0]) && /purchase/i.test(ad.rows[0]), ad.rows);
+ok('Preview: кабінет без списку апок каже чому', /no app list — Facebook: no permission/.test(ad.rows[1] || ''), ad.rows);
+ok('запуск несе вибрану апку й подію', ad.app === '777' && ad.ev === 'COMPLETE_REGISTRATION', ad);
+
 await done(browser, srv, errs);
