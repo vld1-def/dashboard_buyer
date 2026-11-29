@@ -61,7 +61,7 @@ const CORS = {
 };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-const FN_VERSION = '2026-11-30.1';
+const FN_VERSION = '2026-11-30.2';
 const DEADLINE_MS = 120_000;
 const MAX_ADSETS = 20;
 const MAX_ADS = 60;
@@ -744,7 +744,7 @@ Deno.serve(async (req) => {
      advideos (Facebook качає сам), потім чекаємо, поки обробить, і
      беремо мініатюру. Один файл заливається в кабінет один раз за
      запуск, навіть якщо він на всіх оголошеннях. */
-  const mediaCache = new Map<string, Json>();
+  const mediaCache = new Map<string, Promise<Json>>();
   const stHdr = { apikey: svc, Authorization: 'Bearer ' + svc };
   const stUrl = (path: string) => base + '/storage/v1/object/launch-media/' + path.split('/').map(encodeURIComponent).join('/');
   const toB64 = (buf: ArrayBuffer) => {
@@ -759,13 +759,23 @@ Deno.serve(async (req) => {
      так само, як для прев'ю в Creative Analyzer. */
   const driveKey = String(body.drive_key || '').trim();
   const driveUrl = (id: string) => 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '?alt=media&key=' + encodeURIComponent(driveKey);
-  const uploadMedia = async (md: Json): Promise<Json> => {
+  /* «так довго кампанію створює»: заливка кешується ПРОМІСОМ — однаковий
+     файл, попрошений кількома оголошеннями/мовами одночасно, іде в Facebook
+     один раз, а попередня заливка (prefetch) стартує всі файли паралельно. */
+  const uploadMedia = (md: Json): Promise<Json> => {
     const key = md.drive_id ? 'drive:' + md.drive_id : String(md.path);
-    if (mediaCache.has(key)) return mediaCache.get(key)!;
+    if (!mediaCache.has(key)) {
+      const pr = uploadMedia0(md, key);
+      pr.catch(() => mediaCache.delete(key));
+      mediaCache.set(key, pr);
+    }
+    return mediaCache.get(key)!;
+  };
+  const uploadMedia0 = async (md: Json, key: string): Promise<Json> => {
     let got: Json;
     if (md.drive_id) {
       if (!driveKey) throw new Error('no Google Drive key came with the launch — set Drive in Settings → Integrations');
-      if (md.kind === 'video') got = await uploadVideoUrl(driveUrl(String(md.drive_id)), String(md.name || 'video'));
+      if (md.kind === 'video') got = await uploadVideoUrl(driveUrl(String(md.drive_id)), String(md.name || 'video'), key);
       else {
         const r = await fetch(driveUrl(String(md.drive_id)));
         if (!r.ok) throw new Error('Google Drive did not give the file (' + r.status + ') — the folder must be shared with anyone who has the link');
@@ -774,7 +784,6 @@ Deno.serve(async (req) => {
         if (!first?.hash) throw new Error('Facebook returned no image hash');
         got = { image_hash: String(first.hash) };
       }
-      mediaCache.set(key, got);
       return got;
     }
     if (md.kind === 'video') {
@@ -783,7 +792,7 @@ Deno.serve(async (req) => {
       const sj = await sr.json().catch(() => ({}));
       if (!sr.ok || !sj.signedURL) throw new Error('could not read the video from storage');
       // Чекаємо обробку всередині: без готового відео креатив Facebook не прийме.
-      got = await uploadVideoUrl(base + '/storage/v1' + String(sj.signedURL), String(md.name || 'video'));
+      got = await uploadVideoUrl(base + '/storage/v1' + String(sj.signedURL), String(md.name || 'video'), key);
     } else {
       const r = await fetch(stUrl(key), { headers: stHdr });
       if (!r.ok) throw new Error('could not read the image from storage');
@@ -792,25 +801,45 @@ Deno.serve(async (req) => {
       if (!first?.hash) throw new Error('Facebook returned no image hash');
       got = { image_hash: String(first.hash) };
     }
-    mediaCache.set(key, got);
     return got;
   };
   /* Відео кабінета-зразка → у цей кабінет. Потрібен живий токен зразка:
      беремо в Facebook адресу файлу (source) і віддаємо її advideos. */
   let srcTok: string | null | undefined;
-  const videoCache = new Map<string, Json>();
-  const copySourceVideo = async (vid: string): Promise<Json> => {
-    if (videoCache.has(vid)) return videoCache.get(vid)!;
-    if (srcTok === undefined) { try { srcTok = (await tokenOf(specSrc)).token; } catch (_e) { srcTok = null; } }
+  const videoCache = new Map<string, Promise<Json>>();
+  let srcTokP: Promise<void> | null = null;
+  const copySourceVideo = (vid: string): Promise<Json> => {
+    if (!videoCache.has(vid)) {
+      const pr = copySourceVideo0(vid);
+      pr.catch(() => videoCache.delete(vid));
+      videoCache.set(vid, pr);
+    }
+    return videoCache.get(vid)!;
+  };
+  const copySourceVideo0 = async (vid: string): Promise<Json> => {
+    if (srcTok === undefined) {
+      srcTokP = srcTokP || (async () => { try { srcTok = (await tokenOf(specSrc)).token; } catch (_e) { srcTok = null; } })();
+      await srcTokP;
+    }
     if (!srcTok) throw new Error('the template’s cabinet is gone, so its videos cannot be copied — upload a video in the template editor');
     const v = await graph('/' + vid, srcTok, { fields: 'source' });
     if (!v.source) throw new Error('Facebook did not give the video file of the template');
-    const got = await uploadVideoUrl(String(v.source), 'video ' + vid);
-    videoCache.set(vid, got);
-    return got;
+    return await uploadVideoUrl(String(v.source), 'video ' + vid, 'src:' + vid);
   };
-  const uploadVideoUrl = async (fileUrl: string, name: string): Promise<Json> => {
-    const id = String((await graph(act + '/advideos', T.token, { file_url: fileUrl, name }, 'POST')).id || '');
+  /* Відео, вже залите в ЦЕЙ кабінет попереднім запуском (друга кампанія,
+     повторний залив), беремо готовим: шукаємо за міткою в назві [crm:…]
+     замість нової заливки й очікування обробки. */
+  const tagOf = (key: string) => { let h = 0; for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) | 0; return '[crm:' + (h >>> 0).toString(36) + ']'; };
+  let cabVids: Promise<Json[]> | null = null;
+  const uploadVideoUrl = async (fileUrl: string, name: string, key?: string): Promise<Json> => {
+    const tag = key ? tagOf(key) : '';
+    if (tag) {
+      cabVids = cabVids || graph(act + '/advideos', T.token, { fields: 'id,title,picture,status', limit: 200 })
+        .then(j => (j.data || []) as Json[]).catch(() => [] as Json[]);
+      const old = (await cabVids).find(v => String(v.title || '').includes(tag) && String(v.status?.video_status || 'ready') === 'ready');
+      if (old) return { video_id: String(old.id), thumb: String(old.picture || '') };
+    }
+    const id = String((await graph(act + '/advideos', T.token, { file_url: fileUrl, name: (name + ' ' + tag).trim().slice(0, 250) }, 'POST')).id || '');
     if (!id) throw new Error('Facebook returned no video id');
     let thumb = '';
     for (let i = 0; i < 20 && Date.now() < deadline - 15_000; i++) {
@@ -842,14 +871,14 @@ Deno.serve(async (req) => {
     });
     const own = L.media && L.media.kind === 'video' ? await uploadMedia(L.media) : null;
     if (L.media && L.media.link) (afs.link_urls || []).forEach((u: Json) => { u.website_url = L.media.link; });
-    const vids: Json[] = [];
-    for (const v of (afs.videos || [])) {
+    // Відео всіх мов — паралельно (обробка в Facebook іде одночасно).
+    const vids: Json[] = await Promise.all((afs.videos || []).map(async (v: Json) => {
       // Окреме відео під мову (редактор) → спільне своє → оригінал зі зразка.
       const ln = String((v.adlabels || [])[0]?.name || '');
       const lm = L.byLang && L.byLang[ln] && (L.byLang[ln].path || L.byLang[ln].drive_id) ? L.byLang[ln] : null;
       const got = lm ? await uploadMedia(lm) : own || await copySourceVideo(String(v.video_id));
-      vids.push({ video_id: got.video_id, thumbnail_url: got.thumb || undefined, adlabels: (v.adlabels || []).map(lab) });
-    }
+      return { video_id: got.video_id, thumbnail_url: got.thumb || undefined, adlabels: (v.adlabels || []).map(lab) };
+    }));
     afs.videos = vids;
     ['shops_bundle', 'reasons_to_shop', 'additional_data'].forEach(k => delete afs[k]);
     const out: Json = { name: c0.name, object_story_spec: { page_id: L.page }, asset_feed_spec: afs };
@@ -932,6 +961,27 @@ Deno.serve(async (req) => {
     .replace(/\{acc\}/gi, tgt)
     .replace(/\{pixel\}/gi, pixelOfSet.get(setKey) || anyPixel || String(body?.pixel_id || '').trim());
   const igOff = new Set<string>();
+  /* Попередня заливка: відео й картинки ВСІХ оголошень стартують разом,
+     поки створюються адсети й перші креативи. Помилки тут не важливі —
+     той самий виклик повториться (і покаже помилку) при створенні. */
+  for (const ad of ads.slice(0, MAX_ADS)) {
+    for (const c of (Array.isArray(ad.cands) ? ad.cands : []).slice(0, 2)) {
+      try {
+        if (c.__lang) {
+          const L = c.__lang;
+          if (L.media && L.media.kind === 'video') uploadMedia(L.media).catch(() => null);
+          for (const v of (L.afs.videos || [])) {
+            const ln = String((v.adlabels || [])[0]?.name || '');
+            const lm = L.byLang && L.byLang[ln] && (L.byLang[ln].path || L.byLang[ln].drive_id) ? L.byLang[ln] : null;
+            if (lm) uploadMedia(lm).catch(() => null);
+            else if (!(L.media && L.media.kind === 'video') && v.video_id) copySourceVideo(String(v.video_id)).catch(() => null);
+          }
+        } else if (c.__media) uploadMedia(c.__media).catch(() => null);
+        else if (c.__copyVid) copySourceVideo(String(c.object_story_spec.video_data.video_id)).catch(() => null);
+      } catch (_e) { /* лише розігрів */ }
+      if (c.__lang || c.__media || c.__copyVid) break;
+    }
+  }
   for (const a of adsets.slice(0, MAX_ADSETS)) {
     if (Date.now() > deadline) { timedOut = true; break; }
     try {

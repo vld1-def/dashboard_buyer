@@ -958,8 +958,11 @@ window.ltLaunch = async function () {
   if (ids.every(id => !ltLaunchSpec(id).ads.length)) { toast('Every ad is switched off for this launch.', 'warn'); return; }
   ltBusy = true; ltCur.stop = false;
   let good = 0;
-  for (const id of ids) {
-    if (ltCur.stop) break;
+  /* «так довго створює»: кабінети йдуть по 3 одночасно (кожен — окремий
+     виклик fb-launch), кампанії одного кабінета — по черзі, щоб друга
+     взяла вже залиті в кабінет відео. */
+  const queue = ids.slice();
+  const one = async id => {
     const names = (ltCur.names[id] || []).map(n => String(n).trim()).filter(Boolean);
     const prev = ltRes[id] || {};
     const runs = names.map(() => ({ busy: true }));
@@ -980,7 +983,11 @@ window.ltLaunch = async function () {
       const last = runs[k];
       ltRes[id] = Object.assign({}, prev, { runs, done: last.ok ? last.j : { ok: false, error: last.error } });
     }
-  }
+    ltPaintPreview();
+  };
+  await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
+    while (queue.length && !ltCur.stop) await one(queue.shift());
+  }));
   ltBusy = false;
   if (good) {
     const r = ltCur.r;

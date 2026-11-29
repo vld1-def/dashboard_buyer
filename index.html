@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 29.11 23:40">
+  <meta name="build" content="build 29.11 23:44">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9649,7 +9649,7 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 23:40</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 23:44</div>
     </div>
   </aside>
 
@@ -45651,8 +45651,11 @@ window.ltLaunch = async function () {
   if (ids.every(id => !ltLaunchSpec(id).ads.length)) { toast('Every ad is switched off for this launch.', 'warn'); return; }
   ltBusy = true; ltCur.stop = false;
   let good = 0;
-  for (const id of ids) {
-    if (ltCur.stop) break;
+  /* «так довго створює»: кабінети йдуть по 3 одночасно (кожен — окремий
+     виклик fb-launch), кампанії одного кабінета — по черзі, щоб друга
+     взяла вже залиті в кабінет відео. */
+  const queue = ids.slice();
+  const one = async id => {
     const names = (ltCur.names[id] || []).map(n => String(n).trim()).filter(Boolean);
     const prev = ltRes[id] || {};
     const runs = names.map(() => ({ busy: true }));
@@ -45673,7 +45676,11 @@ window.ltLaunch = async function () {
       const last = runs[k];
       ltRes[id] = Object.assign({}, prev, { runs, done: last.ok ? last.j : { ok: false, error: last.error } });
     }
-  }
+    ltPaintPreview();
+  };
+  await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
+    while (queue.length && !ltCur.stop) await one(queue.shift());
+  }));
   ltBusy = false;
   if (good) {
     const r = ltCur.r;
