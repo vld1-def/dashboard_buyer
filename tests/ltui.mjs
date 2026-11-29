@@ -213,7 +213,8 @@ const more = await page.evaluate(async () => {
   window.__upd = [];
   ltOpen(1); ltCur.picked = new Set(['222']); ltCur.pagesOf = { '222': [] }; ltRes = { '222': { checks: [] } };
   await ltPreview();
-  const cards = document.querySelectorAll('#lt-modal .lt-pv .lt-ed-row').length;
+  const cards = document.querySelectorAll('#lt-modal .lt-pv .lt-tree-ad').length;
+  document.querySelector('#lt-modal .lt-pv .lt-tree-ad').click();
   const inp = document.querySelector('#lt-modal .lt-pv .lt-ed-row .lt-ed-in.is-name');
   inp.value = 'Launch-only name'; inp.dispatchEvent(new Event('input'));
   ltPvToggle('a1', false);
@@ -224,7 +225,7 @@ const more = await page.evaluate(async () => {
 });
 ok('редактор: нове оголошення в адсеті', more.afterAdd.join() === 'KG_1@s1,New ad@s1', more.afterAdd);
 ok('редактор: дубль адсету з його оголошеннями', more.saved.sets === 2 && more.saved.ads.length === 4 && more.saved.ads.filter(x => /@2$/.test(x)).length === 2, more.saved);
-ok('перегляд: оголошення видно картками', more.cards === 4, more.cards);
+ok('перегляд: оголошення видно в дереві структури', more.cards === 4, more.cards);
 ok('перегляд: поправлена назва й вимкнене оголошення — лише в цьому запуску', more.sent[0] === 'Launch-only name' && more.sent.length === 3
   && more.tplAds[0] === 'KG_1', more);
 

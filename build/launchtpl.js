@@ -551,7 +551,9 @@ function ltMacroLine(id) {
   return `<tr class="lt-ct-mac"><td></td><td colspan="9">${src.map(v =>
     `<code>${ltMacroFill(ltEsc(v), id)}</code>`).join('')}</td></tr>`;
 }
-function ltCabTable(ids) {
+function ltCabTable(ids, kind) {
+  kind = kind || 'all';
+  const K = c => kind === 'all' || kind === c;
   if (!ids.length) return '<div class="lt-empty">Nothing to launch — pick cabinets on the previous step.</div>';
   ltCur.sel = ltCur.sel || new Set();
   ltCur.appFor = ltCur.appFor || {}; ltCur.appNameFor = ltCur.appNameFor || {}; ltCur.appStoreFor = ltCur.appStoreFor || {};
@@ -580,15 +582,15 @@ function ltCabTable(ids) {
   const hasPx = ltNeedPx();
   const head = `<div class="lt-ct-bar">
       ${selN ? `<b>${selN} selected</b><span class="lt-ct-mu">set for selected:</span>
-        ${ltCur.hasApp ? `<select class="lt-ed-in lt-ct-g" onchange="ltCabGroup('app', this.value); this.value=''" ${dis}><option value="">App…</option>${ltCabAppUnion(ids).map(a => `<option value="${ltEsc(a.id)}">${ltEsc(a.name)}</option>`).join('')}</select>` : ''}
-        ${ev0 ? `<select class="lt-ed-in lt-ct-g" onchange="ltCabGroup('event', this.value); this.value=''" ${dis}><option value="">Event…</option>${evOpts('')}</select>` : ''}
-        <select class="lt-ed-in lt-ct-g" onchange="ltCabGroup('page', this.value); this.value=''" ${dis}><option value="">Page…</option>${ltCabPageUnion(ids).map(p => `<option value="${ltEsc(p.name)}">${ltEsc(p.name)}</option>`).join('')}</select>
-        <input class="lt-ed-in lt-ct-g lt-ct-bud" placeholder="Budget/day" inputmode="decimal" onchange="ltCabGroup('budget', this.value); this.value=''" ${dis}>`
+        ${K('s') && ltCur.hasApp ? `<select class="lt-ed-in lt-ct-g" onchange="ltCabGroup('app', this.value); this.value=''" ${dis}><option value="">App…</option>${ltCabAppUnion(ids).map(a => `<option value="${ltEsc(a.id)}">${ltEsc(a.name)}</option>`).join('')}</select>` : ''}
+        ${K('s') && ev0 ? `<select class="lt-ed-in lt-ct-g" onchange="ltCabGroup('event', this.value); this.value=''" ${dis}><option value="">Event…</option>${evOpts('')}</select>` : ''}
+        ${K('c') ? `<select class="lt-ed-in lt-ct-g" onchange="ltCabGroup('page', this.value); this.value=''" ${dis}><option value="">Page…</option>${ltCabPageUnion(ids).map(p => `<option value="${ltEsc(p.name)}">${ltEsc(p.name)}</option>`).join('')}</select>
+        <input class="lt-ed-in lt-ct-g lt-ct-bud" placeholder="Budget/day" inputmode="decimal" onchange="ltCabGroup('budget', this.value); this.value=''" ${dis}>` : ''}`
         : '<span class="lt-ct-mu">Tick cabinets to change them together</span>'}
       <span class="lt-ct-sp"></span>
-      <input class="lt-ed-in lt-ct-pat" value="${ltEsc(ltCur.namePat || '')}" placeholder="Name: {app} {acc} {geo} {date} {n}" oninput="ltCur.namePat=this.value;ltCur.name=this.value" ${dis}>
-      <button type="button" class="lt-md-btn" onclick="ltCabNames()" ${dis} title="Name every campaign by the pattern: {app} — KTID of the cabinet’s app, {acc} — cabinet ID, {geo}, {cab} — cabinet name, {date} — today, {n} — 001, 002…">Apply names</button>
-      ${ltCur.hasApp ? `<button type="button" class="lt-md-btn" onclick="ltCabAuto()" ${dis} title="Give every cabinet without an app an app of its geo — from the apps Facebook says it can use">Auto-match apps by geo</button>` : ''}
+      ${K('c') ? `<input class="lt-ed-in lt-ct-pat" value="${ltEsc(ltCur.namePat || '')}" placeholder="Name: {app} {acc} {geo} {date} {n}" oninput="ltCur.namePat=this.value;ltCur.name=this.value" ${dis}>
+      <button type="button" class="lt-md-btn" onclick="ltCabNames()" ${dis} title="Name every campaign by the pattern: {app} — KTID of the cabinet’s app, {acc} — cabinet ID, {geo}, {cab} — cabinet name, {date} — today, {n} — 001, 002…">Apply names</button>` : ''}
+      ${kind === 'all' && ltCur.hasApp ? `<button type="button" class="lt-md-btn" onclick="ltCabAuto()" ${dis} title="Give every cabinet without an app an app of its geo — from the apps Facebook says it can use">Auto-match apps by geo</button>` : ''}
     </div>`;
   const rows = ids.map(id => {
     const t = ltCabT(id);
@@ -596,21 +598,21 @@ function ltCabTable(ids) {
     return `<tr class="${ltCur.sel.has(id) ? 'is-sel' : ''}">
       <td><input type="checkbox" ${ltCur.sel.has(id) ? 'checked' : ''} onchange="ltCabSel('${id}', this.checked)" ${dis}></td>
       <td><b>${ltEsc(t.name || t.fbName || id)}</b><div class="lt-cab-id">${ltEsc(id)}</div></td>
-      <td>${ltEsc(ltCabGeo(id))}</td>
-      ${ltCur.hasApp ? `<td>${appSel(id)}</td>` : ''}
-      ${ev0 || ltCur.eventFor[id] ? `<td><select class="lt-ed-in" onchange="ltCur.eventFor['${id}']=this.value" ${dis}>${evOpts(ltCur.eventFor[id] || '')}</select></td>` : ''}
-      <td>${pageSel(id)}</td>
-      ${hasPx ? `<td>${((ltCur.pixelsOf || {})[id] || []).length ? `<select class="lt-ed-in" onchange="ltCur.pixelFor['${id}']=this.value;ltPaintPreview()" ${dis}>${ltCur.pixelsOf[id].map(p =>
+      ${kind === 'all' ? `<td>${ltEsc(ltCabGeo(id))}</td>` : ''}
+      ${K('s') && ltCur.hasApp ? `<td>${appSel(id)}</td>` : ''}
+      ${K('s') && (ev0 || ltCur.eventFor[id]) ? `<td><select class="lt-ed-in" onchange="ltCur.eventFor['${id}']=this.value" ${dis}>${evOpts(ltCur.eventFor[id] || '')}</select></td>` : ''}
+      ${K('c') ? `<td>${pageSel(id)}</td>` : ''}
+      ${K('s') && hasPx ? `<td>${((ltCur.pixelsOf || {})[id] || []).length ? `<select class="lt-ed-in" onchange="ltCur.pixelFor['${id}']=this.value;ltPaintPreview()" ${dis}>${ltCur.pixelsOf[id].map(p =>
         `<option value="${ltEsc(p.id)}"${(ltCur.pixelFor || {})[id] === p.id ? ' selected' : ''}>${ltEsc(p.name)}</option>`).join('')}</select>` : '<em class="lt-ct-em">template’s</em>'}</td>` : ''}
-      <td><input class="lt-ed-in lt-ct-num" inputmode="decimal" placeholder="${ltEsc(ltCur.budget || '—')}" value="${ltEsc(ltCur.budgetFor[id] || '')}" oninput="ltCur.budgetFor['${id}']=this.value" ${dis}></td>
-      <td>${names.map((n, k) => `<input class="lt-ed-in lt-ct-name" value="${ltEsc(n)}" oninput="ltCur.names['${id}'][${k}]=this.value" ${dis}>`).join('')}</td>
+      ${K('c') ? `<td><input class="lt-ed-in lt-ct-num" inputmode="decimal" placeholder="${ltEsc(ltCur.budget || '—')}" value="${ltEsc(ltCur.budgetFor[id] || '')}" oninput="ltCur.budgetFor['${id}']=this.value" ${dis}></td>` : ''}
+      ${K('c') ? `<td>${names.map((n, k) => `<input class="lt-ed-in lt-ct-name" value="${ltEsc(n)}" oninput="ltCur.names['${id}'][${k}]=this.value" ${dis}>`).join('')}</td>` : ''}
       <td>${ltCabStatus(id)}</td></tr>
       ${ltCur.appOpen[id] ? `<tr class="lt-ct-sub"><td></td><td colspan="8">${ltPvAppBox(id)}</td></tr>` : ''}
       ${ltMacroLine(id)}`;
   }).join('');
   return head + `<div class="lt-ct-wrap"><table class="lt-ct"><thead><tr>
-      <th><input type="checkbox" ${allOn ? 'checked' : ''} onchange="ltCabSelAll(this.checked)" ${dis}></th><th>Cabinet</th><th>Geo</th>
-      ${ltCur.hasApp ? '<th>App</th>' : ''}${ev0 ? '<th>Event</th>' : ''}<th>Page</th>${hasPx ? '<th>Pixel</th>' : ''}<th>Budget/day</th><th>Campaign name</th><th>Status</th>
+      <th><input type="checkbox" ${allOn ? 'checked' : ''} onchange="ltCabSelAll(this.checked)" ${dis}></th><th>Cabinet</th>${kind === 'all' ? '<th>Geo</th>' : ''}
+      ${K('s') && ltCur.hasApp ? '<th>App</th>' : ''}${K('s') && ev0 ? '<th>Event</th>' : ''}${K('c') ? '<th>Page</th>' : ''}${K('s') && hasPx ? '<th>Pixel</th>' : ''}${K('c') ? '<th>Budget/day</th><th>Campaign name</th>' : ''}<th>Status</th>
     </tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 function ltCabAppUnion(ids) {
@@ -754,12 +756,94 @@ window.ltPreview = async function () {
   ltPaintPreview();
 };
 
+/* ══ ВІКНО ЗАПУСКУ (варіант 4C, кабінети як у 4B) ══
+   «3 варіант але тільки кабінети візьми з другого варіанту». Три колонки:
+   кабінети · структура (Campaign › Ad set › Ads) · налаштування вибраного.
+   Зверху шлях і «Застосувати до»: всі кабінети разом (таблиця) або один
+   кабінет (лише його поля). Знизу — прогрес запуску й «Зупинити». */
+window.ltPvScope = function (v) { ltCur.scope = v || ''; ltPaintPreview(); };
+window.ltPvNode = function (v) { ltCur.node = v; ltPaintPreview(); };
+window.ltPvStop = function () { ltCur.stop = true; toast('Stopping after the current campaign…', 'warn', 2500); };
+function ltPvCabRow(id) {
+  const t = ltCabT(id), geo = ltCabGeo(id) || '··';
+  const x = ltRes[id] || {};
+  const ran = !!x.runs;
+  const ready = ltCabReady(id);
+  const aid = (ltCur.appFor || {})[id];
+  const app = aid ? ((ltCur.appNameFor || {})[id] || (((ltCur.appsOf || {})[id] || []).find(a => a.id === aid) || {}).name || 'app ' + aid) : '';
+  const sub = ran ? ltCabStatus(id) : `${ltEsc(id)}${ltCur.hasApp ? ' · ' + (app ? ltEsc(app) : '<span class="lt-x-wa">no app</span>') : ''}`;
+  const dot = ran ? '' : `<span class="lt-x-dot ${ready ? 'is-ok' : 'is-wa'}"></span>`;
+  return `<button type="button" class="lt-x-cab${ltCur.scope === id ? ' is-on' : ''}" onclick="ltPvScope('${id}')">
+    <span class="lt-x-av" data-g="${ltEsc(geo.slice(0, 2))}">${ltEsc(geo.slice(0, 2))}</span>
+    <span class="lt-x-cn"><b>${ltEsc(t.name || t.fbName || id)}</b><small>${sub}</small></span>${dot}</button>`;
+}
+function ltPvTree() {
+  const sp = ltCur.spec || {}, sets = sp.adsets || [], ads = sp.ads || [];
+  const dis = ltBusy ? 'disabled' : '';
+  const node = ltCur.node;
+  const camp = sp.campaign || {};
+  const rows = [`<button type="button" class="lt-x-tn${node === 'c' ? ' is-on' : ''}" onclick="ltPvNode('c')"><i>C</i><span>${ltEsc(camp.name || 'Campaign')}</span></button>`];
+  sets.forEach((a, si) => {
+    rows.push(`<button type="button" class="lt-x-tn is-l2${node === 's' + si ? ' is-on' : ''}" onclick="ltPvNode('s${si}')"><i>AS</i><span>${ltEsc(a.name || 'Ad set')}</span></button>`);
+    ads.forEach((d, i) => {
+      if (String(d.adset_id) !== String(a.id)) return;
+      const off = ltCur.off.has('a' + i);
+      rows.push(`<div class="lt-x-tn is-l3 lt-tree-ad${node === 'a' + i ? ' is-on' : ''}${off ? ' is-off' : ''}" onclick="ltPvNode('a${i}')"><i>AD</i><span>${ltEsc(d.name || 'Ad')}</span>
+        <label class="lt-x-sw" onclick="event.stopPropagation()" title="${off ? 'Switched off for this launch' : 'In this launch'}"><input type="checkbox" ${off ? '' : 'checked'} onchange="ltPvToggle('a${i}', this.checked)" ${dis}><i></i></label></div>`);
+    });
+    rows.push(`<button type="button" class="lt-x-add" onclick="ltAdAdd(${si})" ${dis}>+ Ad</button>`);
+  });
+  return rows.join('');
+}
+function ltPvPane(ids) {
+  const node = ltCur.node, sc = ltCur.scope, dis = ltBusy ? 'disabled' : '';
+  const sp = ltCur.spec || {};
+  if (node[0] === 'a') {
+    const i = Number(node.slice(1)), d = (sp.ads || [])[i];
+    if (!d) return '';
+    return `${sc ? `<p class="lt-x-note">Ads are the same in every cabinet — what goes to <b>${ltEsc(ltCabT(sc).name || sc)}</b>:</p><table class="lt-ct lt-x-one"><tbody>${ltMacroLine(sc)}</tbody></table>` : ''}
+      ${ltAdCard(d, i, { off: ltCur.off, toggle: 'ltPvToggle' })}`;
+  }
+  if (node[0] === 's') {
+    const a = (sp.adsets || [])[Number(node.slice(1))] || {};
+    const tg = a.targeting || {}, geo = (tg.geo_locations || {}).countries || [];
+    const pl = tg.publisher_platforms || [];
+    const info = `<div class="lt-x-facts"><span><em>Geo</em>${ltEsc(geo.join(', ') || '—')}</span><span><em>Age</em>${ltEsc((tg.age_min || 18) + ' – ' + (tg.age_max || 65))}</span>
+      <span><em>Platforms</em>${ltEsc(pl.length ? pl.join(', ') : 'Advantage+ (all)')}</span><span class="lt-x-mu">change these in the template editor</span></div>`;
+    if (!sc) return info + ltCabTable(ids, 's');
+    const id = sc;
+    const pixels = (ltCur.pixelsOf || {})[id] || [];
+    const ev = (ltCur.eventFor || {})[id] || '';
+    const evs = LT_EVENTS.includes(ev) || !ev ? LT_EVENTS : [ev, ...LT_EVENTS];
+    return info + `<div class="lt-x-g">
+      ${ltCur.hasApp ? `<div class="lt-x-f is-wide"><span>App</span>${ltPvAppBox(id)}</div>` : ''}
+      ${ev ? `<label class="lt-x-f"><span>Event</span><select class="lt-ed-in" onchange="ltCur.eventFor['${id}']=this.value" ${dis}>${evs.map(e => `<option value="${e}"${ev === e ? ' selected' : ''}>${e.toLowerCase().replace(/_/g, ' ')}</option>`).join('')}</select></label>` : ''}
+      ${ltNeedPx() ? `<label class="lt-x-f"><span>Pixel</span>${pixels.length ? `<select class="lt-ed-in" onchange="ltCur.pixelFor['${id}']=this.value;ltPaintPreview()" ${dis}>${pixels.map(p => `<option value="${ltEsc(p.id)}"${(ltCur.pixelFor || {})[id] === p.id ? ' selected' : ''}>${ltEsc(p.name)}</option>`).join('')}</select>` : '<em class="lt-x-mu">template’s pixel</em>'}</label>` : ''}
+    </div><table class="lt-ct lt-x-one"><tbody>${ltMacroLine(id)}</tbody></table>`;
+  }
+  // Campaign
+  if (!sc) return ltCabTable(ids, 'c');
+  const id = sc, names = ltCur.names[id] || [];
+  const pages = ltCur.pagesOf[id] || [];
+  return `<div class="lt-x-g">
+    <div class="lt-x-f is-wide"><span>Campaign name${names.length > 1 ? 's · ' + names.length : ''}</span>${names.map((n, k) =>
+      `<input class="lt-ed-in lt-ct-name" value="${ltEsc(n)}" oninput="ltCur.names['${id}'][${k}]=this.value" ${dis}>`).join('')}</div>
+    <label class="lt-x-f"><span>Budget / day</span><input class="lt-ed-in" inputmode="decimal" placeholder="${ltEsc(ltCur.budget || '—')}" value="${ltEsc((ltCur.budgetFor || {})[id] || '')}" oninput="ltCur.budgetFor['${id}']=this.value" ${dis}></label>
+    <label class="lt-x-f"><span>Page</span>${pages.length ? `<select class="lt-ed-in" onchange="ltCur.pageFor['${id}']=this.value" ${dis}>${pages.map(p =>
+      `<option value="${ltEsc(p.id)}"${ltCur.pageFor[id] === p.id ? ' selected' : ''}>${ltEsc(p.name)}</option>`).join('')}</select>` : `<em class="lt-x-mu">template’s page</em>`}</label>
+    <div class="lt-x-f"><span>Status</span><div>${ltCabStatus(id)}</div></div>
+  </div><table class="lt-ct lt-x-one"><tbody>${ltMacroLine(id)}</tbody></table>`;
+}
 function ltPaintPreview() {
   const card = ltBox().querySelector('.lt-card');
   card.classList.add('is-wide');
   const { r, s } = ltCur;
   const ids = ltLaunchable();
   const ov = ltOverrides();
+  if (ltCur.scope && !ids.includes(ltCur.scope)) ltCur.scope = '';
+  const nAds = (ltCur.spec.ads || []).length, nSets = (ltCur.spec.adsets || []).length;
+  if (!ltCur.node || (ltCur.node[0] === 'a' && Number(ltCur.node.slice(1)) >= nAds) || (ltCur.node[0] === 's' && Number(ltCur.node.slice(1)) >= nSets))
+    ltCur.node = ltCur.hasApp && nSets ? 's0' : 'c';
   const total = ids.filter(ltCabReady).reduce((a, id) => a + (ltCur.names[id] || []).length, 0);
   const adsEach = s.ads * ltCur.adCopies;
   const facts = [s.sets + ' ad set' + (s.sets === 1 ? '' : 's'), adsEach + ' ad' + (adsEach === 1 ? '' : 's'),
@@ -768,24 +852,44 @@ function ltPaintPreview() {
     ov.start_time ? 'start ' + new Date(ov.start_time).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'starts when switched on']
     .filter(Boolean).join(' · ');
   const skipped = [...ltCur.picked].filter(id => !ids.includes(id));
-  card.innerHTML = `<div class="lt-head"><div>
-      <button type="button" class="lt-back-btn" onclick="ltPaintLaunch()" ${ltBusy ? 'disabled' : ''}>← Settings</button>
-      <h3>Cabinets · ${ids.length}</h3>
-      <p>Each campaign: ${ltEsc(facts)}. Campaign paused, ad sets and ads on.</p></div>
-      <div class="lt-head-r"><button type="button" class="lt-x" onclick="ltClose()" title="Close (Esc)" ${ltBusy ? 'disabled' : ''}>×</button></div></div>
-    ${skipped.length ? `<p class="lt-pv-skip">Skipped: ${skipped.map(ltEsc).join(', ')} — another currency or a problem in the check.</p>` : ''}
-    <div class="lt-pv">${ltCabTable(ids)}
-    <div class="lt-ed-sec lt-pv-ads-h"><span>Ads in this launch · ${(ltCur.spec.ads || []).length - [...ltCur.off].filter(k => k[0] === 'a').length}</span>
-      <span class="lt-pv-ads-note">Changes here are for this launch only</span>
-      <button type="button" class="lt-md-btn" onclick="ltPvSaveTpl()" ${ltBusy ? 'disabled' : ''} title="Keep these ad changes in the template too">Save to template</button></div>
-    ${true ? `<div class="lt-pv-addrow">${(ltCur.spec.adsets || []).map((a, si) =>
-      `<button type="button" class="lt-md-btn" onclick="ltAdAdd(${si})" ${ltBusy ? 'disabled' : ''}>+ Ad in “${ltEsc(a.name || 'ad set')}”</button>`).join('')}</div>` : ''}
-    ${(() => { ltW = ltCur.spec; ltRepaintW = () => ltPaintPreview();
-      return (ltCur.spec.ads || []).map((d, i) => ltAdCard(d, i, { off: ltCur.off, toggle: 'ltPvToggle' })).join(''); })()}
+  const node = ltCur.node, sp = ltCur.spec;
+  const nodeName = node === 'c' ? 'Campaign' : node[0] === 's' ? 'Ad set ' + ((sp.adsets || [])[Number(node.slice(1))] || {}).name
+    : 'Ad ' + ((sp.ads || [])[Number(node.slice(1))] || {}).name;
+  const runs = ids.flatMap(id => ((ltRes[id] || {}).runs || []));
+  const doneN = runs.filter(q => !q.busy).length;
+  const notReady = ids.filter(id => !ltCabReady(id)).length;
+  const dis = ltBusy ? 'disabled' : '';
+  card.innerHTML = `<div class="lt-head lt-x-head">
+      <button type="button" class="lt-back-btn" onclick="ltPaintLaunch()" ${dis}>← Settings</button>
+      <div class="lt-x-crumb"><span>${ltEsc(r.name)}</span><i>›</i>${node !== 'c' ? '<span>Campaign</span><i>›</i>' : ''}<b>${ltEsc(nodeName)}</b></div>
+      <label class="lt-x-to"><span>Apply to</span><select class="lt-ed-in" onchange="ltPvScope(this.value)" ${dis}>
+        <option value="">All cabinets (${ids.length})</option>${ids.map(id => `<option value="${id}"${ltCur.scope === id ? ' selected' : ''}>${ltEsc(ltCabT(id).name || id)}</option>`).join('')}</select></label>
+      <div class="lt-head-r"><button type="button" class="lt-x" onclick="ltClose()" title="Close (Esc)" ${dis}>×</button></div></div>
+    <div class="lt-pv lt-x-body">
+      <div class="lt-x-col lt-x-cabs">
+        <div class="lt-x-ch">Cabinets · ${ids.length}<span class="lt-x-sp"></span>${ltCur.hasApp ? `<button type="button" class="lt-md-btn" onclick="ltCabAuto()" ${dis} title="Give every cabinet without an app an app of its geo">Auto apps</button>` : ''}</div>
+        <div class="lt-x-scroll">
+          <button type="button" class="lt-x-cab${!ltCur.scope ? ' is-on' : ''}" onclick="ltPvScope('')"><span class="lt-x-av is-all">∀</span><span class="lt-x-cn"><b>All cabinets</b><small>${ids.length} · shared settings</small></span></button>
+          ${ids.map(ltPvCabRow).join('')}
+          ${skipped.length ? `<p class="lt-pv-skip">Skipped: ${skipped.map(ltEsc).join(', ')} — another currency or a problem in the check.</p>` : ''}
+        </div>
+      </div>
+      <div class="lt-x-col lt-x-tree">
+        <div class="lt-x-ch">Structure</div>
+        <div class="lt-x-scroll">${ltPvTree()}</div>
+        <div class="lt-x-tf"><span>Campaigns per cabinet <b>${ltCur.camps || 1}</b></span><span>Copies of each ad <b>${ltCur.adCopies || 1}</b></span></div>
+      </div>
+      <div class="lt-x-col lt-x-pane">
+        <div class="lt-x-ph"><b>${ltEsc(nodeName)}</b><span class="lt-x-mu">${ltCur.scope ? 'only for ' + ltEsc(ltCabT(ltCur.scope).name || ltCur.scope) : node[0] === 'a' ? 'this launch, every cabinet' : 'every cabinet'}</span>
+          <span class="lt-x-sp"></span>${node[0] === 'a' ? `<button type="button" class="lt-md-btn" onclick="ltPvSaveTpl()" ${dis} title="Keep these ad changes in the template too">Save to template</button>` : ''}</div>
+        <div class="lt-x-scroll">${(() => { ltW = ltCur.spec; ltRepaintW = () => ltPaintPreview(); return ltPvPane(ids); })()}</div>
+      </div>
     </div>
-    <div class="lt-foot">
-      <span>${ltCur.adCopies > 1 ? 'Each ad ×' + ltCur.adCopies + ' · ' : ''}Names are yours to change before launch.</span>
-      <button type="button" class="lt-btn is-ghost" onclick="ltPaintLaunch()" ${ltBusy ? 'disabled' : ''}>Back</button>
+    <div class="lt-foot lt-x-foot">
+      ${runs.length ? `<div class="lt-x-prog"><i style="width:${Math.round(doneN / runs.length * 100)}%"></i></div><span>${doneN} of ${runs.length} launched</span>`
+        : `<span>${ids.length - notReady} ready${notReady ? ' · ' + notReady + ' without app' : ''} · ${ltEsc(facts)} · campaign paused, ad sets and ads on</span>`}
+      <span class="lt-x-sp"></span>
+      ${ltBusy ? `<button type="button" class="lt-btn is-ghost" onclick="ltPvStop()">Stop</button>` : `<button type="button" class="lt-btn is-ghost" onclick="ltPaintLaunch()">Back</button>`}
       <button type="button" class="lt-btn is-go" onclick="ltLaunch()" ${!total || ltBusy ? 'disabled' : ''}>Launch ${total} ready</button>
     </div>`;
 }
@@ -796,14 +900,16 @@ window.ltLaunch = async function () {
   const ov = { ...ltOverrides(), ad_copies: ltCur.adCopies };
   const spec = ltLaunchSpec();
   if (!spec.ads.length) { toast('Every ad is switched off for this launch.', 'warn'); return; }
-  ltBusy = true;
+  ltBusy = true; ltCur.stop = false;
   let good = 0;
   for (const id of ids) {
+    if (ltCur.stop) break;
     const names = (ltCur.names[id] || []).map(n => String(n).trim()).filter(Boolean);
     const prev = ltRes[id] || {};
     const runs = names.map(() => ({ busy: true }));
     ltRes[id] = Object.assign({}, prev, { runs });
     for (let k = 0; k < names.length; k++) {
+      if (ltCur.stop) { runs.splice(k); break; }
       ltPaintPreview();
       try {
         const bud = Number(String((ltCur.budgetFor || {})[id] || '').replace(',', '.'));
