@@ -1115,7 +1115,7 @@ window.ltEdSave = async function () {
    кожному запуску fb-launch сама заливає файл у новий кабінет і робить
    справжнє оголошення на Сторінці цього кабінета. Текст і посилання
    спершу підставляються з креатива шаблону, якщо там вони були. */
-const LT_CTA = ['LEARN_MORE', 'SIGN_UP', 'PLAY_GAME', 'DOWNLOAD', 'GET_OFFER', 'SHOP_NOW', 'APPLY_NOW', 'CONTACT_US'];
+const LT_CTA = ['INSTALL_MOBILE_APP', 'USE_APP', 'PLAY_GAME', 'DOWNLOAD', 'LEARN_MORE', 'SIGN_UP', 'GET_OFFER', 'SHOP_NOW', 'APPLY_NOW', 'CONTACT_US', 'BET_NOW', 'BOOK_TRAVEL', 'SUBSCRIBE', 'ORDER_NOW'];
 function ltAdDefaults(d) {
   const cr = d.creative || {}, af = cr.asset_feed_spec || {}, o = cr.object_story_spec || {};
   const ld = o.link_data || {}, vd = o.video_data || {};
@@ -1188,7 +1188,7 @@ function ltMediaBlock(d, i, total) {
       <label class="is-wide"><span>Text</span><input class="lt-ed-in" value="${ltEsc(m.text || '')}" oninput="ltMd(${i}).text=this.value"></label>
       <label><span>Headline</span><input class="lt-ed-in" value="${ltEsc(m.title || '')}" oninput="ltMd(${i}).title=this.value"></label>
       <label class="is-wide"><span>Link</span><input class="lt-ed-in" value="${ltEsc(m.link || '')}" oninput="ltMd(${i}).link=this.value.trim()" placeholder="https://"></label>
-      <label><span>Button</span><select class="lt-ed-in" onchange="ltMd(${i}).cta=this.value">${LT_CTA.map(c =>
+      <label><span>Button</span><select class="lt-ed-in" onchange="ltMd(${i}).cta=this.value">${(LT_CTA.includes(m.cta) || !m.cta ? LT_CTA : [m.cta, ...LT_CTA]).map(c =>
         `<option value="${c}"${(m.cta || 'LEARN_MORE') === c ? ' selected' : ''}>${c.replace(/_/g, ' ').toLowerCase()}</option>`).join('')}</select></label>
     </div>
     ${has && total > 1 ? `<button type="button" class="lt-md-all" onclick="ltMediaAll(${i})">Use this creative for all ${total} ads</button>` : ''}

@@ -61,7 +61,7 @@ const CORS = {
 };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-const FN_VERSION = '2026-11-29.9';
+const FN_VERSION = '2026-11-29.10';
 const DEADLINE_MS = 120_000;
 const MAX_ADSETS = 20;
 const MAX_ADS = 60;
@@ -451,6 +451,20 @@ function shape(spec: Json, ov: Json, fix: Fix, same: boolean): { camp: Json; ads
         const o: Json = JSON.parse(JSON.stringify(oss));
         if (P) o.page_id = P;
         delete o.instagram_actor_id; delete o.instagram_user_id;
+        /* «кнопку я вибирав іншу в превю»: текст, заголовок, посилання й
+           кнопка з редактора (d.media без файлу) лягають і на креатив
+           шаблону, а не лише на свій залитий файл. value кнопки (посилання
+           на стор, application) лишається — міняється тип. */
+        if (md && !(md.path || md.drive_id)) {
+          const put = (x: Json, msgK: string, ttlK: string) => {
+            if (md.text) x[msgK] = md.text;
+            if (md.title) x[ttlK] = md.title;
+            if (md.cta) x.call_to_action = { ...(x.call_to_action || {}), type: String(md.cta),
+              value: { ...((x.call_to_action || {}).value || {}), ...(md.link ? { link: String(md.link) } : {}) } };
+          };
+          if (o.video_data) put(o.video_data, 'message', 'title');
+          if (o.link_data) { put(o.link_data, 'message', 'name'); if (md.link) o.link_data.link = String(md.link); }
+        }
         /* Відео й картинка креатива належать кабінету-зразку: новий кабінет
            їх не бачить, і Facebook відмовляв — замість креатива виходила
            заготовка («Placeholder», чорна картинка, без кнопки). Тому
