@@ -61,7 +61,7 @@ const CORS = {
 };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-const FN_VERSION = '2026-11-29.3';
+const FN_VERSION = '2026-11-29.4';
 const DEADLINE_MS = 120_000;
 const MAX_ADSETS = 20;
 const MAX_ADS = 60;
@@ -554,16 +554,41 @@ Deno.serve(async (req) => {
     const pkg = q.match(/[?&]id=([\w.]+)/);
     if (pkg) q = pkg[1];
     if (q.length < 2) return reply({ ok: true, mode: 'app_search', apps: [] });
-    try {
-      const j = await graph('/act_' + tgt + '/matched_search_applications', T.token,
-        { app_store: store, query_term: q, allow_incomplete_app: true, limit: 15 });
-      const apps = (j.data || []).map((x: Json) => ({
-        id: String(x.app_id || x.fb_app_id || ''), name: String(x.name || ''), url: String(x.url || ''),
-        icon: String(x.icon_url || ''), store: String(x.search_source_store || x.store || store),
-        events: x.are_app_events_unavailable === true ? false : true
-      })).filter((a: Json) => a.id);
-      return reply({ ok: true, mode: 'app_search', apps });
-    } catch (e) { return reply({ ok: false, mode: 'app_search', error: String((e as Error).message) }, 400); }
+    const mapOne = (x: Json) => ({
+      id: String(x.app_id || x.fb_app_id || (x.app && x.app.id) || ''), name: String(x.name || ''),
+      url: String(x.url || x.store_url || ''), icon: String(x.icon_url || ''),
+      store: String(x.search_source_store || x.store || store), pkg: String(x.unique_id || x.store_id || '') });
+    /* FACEBOOK APP ID (лише цифри) — напряму: «пошук не знайшов, але бот
+       постачальника дав id». Беремо назву й посилання на магазин. */
+    if (/^\d{8,20}$/.test(q)) {
+      try {
+        const j = await graph('/' + q, T.token, { fields: 'id,name,object_store_urls,icon_url' });
+        const st = j.object_store_urls || {};
+        const url = String(st.google_play || st.itunes || st.itunes_ipad || '');
+        return reply({ ok: true, mode: 'app_search', apps: [{ id: String(j.id), name: String(j.name || j.id), url, icon: String(j.icon_url || ''), store: url ? '' : 'no store link', pkg: '' }] });
+      } catch (e) { return reply({ ok: false, mode: 'app_search', error: 'app ' + q + ': ' + String((e as Error).message) }, 400); }
+    }
+    const tries: string[] = [q];
+    // package → ще й «людська» частина (com.totowwerr.ushhsa → ushhsa, totowwerr)
+    if (/^[\w]+(\.[\w]+)+$/.test(q)) q.split('.').slice(1).reverse().forEach(p => { if (p.length > 2 && !tries.includes(p)) tries.push(p); });
+    const raw: Json[] = [];
+    let lastErr = '';
+    for (const t of tries) {
+      try {
+        const j = await graph('/act_' + tgt + '/matched_search_applications', T.token,
+          { app_store: store, query_term: t, allow_incomplete_app: true, limit: 15 });
+        const got = (j.data || []) as Json[];
+        raw.push(...got);
+        const apps = got.map(mapOne).filter(a => a.id);
+        if (apps.length) return reply({ ok: true, mode: 'app_search', apps, query: t });
+      } catch (e) { lastErr = String((e as Error).message); }
+    }
+    /* Нічого з app id: кажемо, що саме відповів Facebook, — інакше
+       «нічого не знайдено» і «знайшов, але без id» виглядають однаково. */
+    const seen = raw.slice(0, 3).map(x => Object.keys(x).join(',') + ' → ' + String(x.name || x.unique_id || '')).join(' | ');
+    return reply({ ok: !lastErr || raw.length > 0, mode: 'app_search', apps: [],
+      note: raw.length ? 'Facebook found ' + raw.length + ' without an app id (' + seen + ')' : (lastErr ? 'Facebook: ' + lastErr : 'Facebook found nothing for: ' + tries.join(', ')),
+      error: lastErr && !raw.length ? lastErr : undefined });
   }
 
   let shaped: { camp: Json; adsets: Json[]; ads: Json[]; notes?: string[] };

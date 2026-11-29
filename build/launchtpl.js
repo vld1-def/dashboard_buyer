@@ -411,15 +411,41 @@ function ltPvAppBox(id) {
   const dis = ltBusy ? 'disabled' : '';
   return `<div class="lt-pv-app"><span class="lt-pv-app-l">App</span>
     <span class="lt-pv-app-cur${picked ? ' is-on' : ''}">${picked ? ltEsc(picked) : 'template’s app'}</span>
-    <input class="lt-ed-in lt-pv-app-q" placeholder="Search Google Play: name, package or link" value="${ltEsc(ltCur.appQ[id] || '')}"
+    <input class="lt-ed-in lt-pv-app-q" placeholder="Google Play name, package or link — or the Facebook App ID" value="${ltEsc(ltCur.appQ[id] || '')}"
       oninput="ltCur.appQ['${id}']=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();ltAppSearch('${id}')}" ${dis}>
     <button type="button" class="lt-md-btn" onclick="ltAppSearch('${id}')" ${dis}>Search</button>
+    ${ltOwnApps && ltOwnApps.length ? `<div class="lt-pv-own">${ltOwnApps.map((a, k) => `<button type="button" class="lt-pv-own-b${ltCur.appQ[id] === a.pkg ? ' is-on' : ''}"
+        title="${ltEsc(a.pkg)}" onclick="ltAppOwn('${id}', ${k})" ${dis}>${ltEsc(a.name)}${a.geo ? ` <i>${ltEsc(a.geo)}</i>` : ''}</button>`).join('')}</div>` : ''}
     ${hits === 'busy' ? '<em>searching…</em>' : typeof hits === 'string' ? `<em>${ltEsc(hits)}</em>` : ''}
     ${Array.isArray(hits) ? `<div class="lt-pv-app-hits">${hits.length ? hits.map((a, k) => `<button type="button" class="lt-pv-app-hit" onclick="ltAppPick('${id}', ${k})">
         ${a.icon ? `<img src="${ltEsc(a.icon)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<b>${ltEsc(a.name)}</b><small>${ltEsc((a.url.match(/id=([\w.]+)/) || [])[1] || a.store)}</small></button>`).join('')
-      : '<em>nothing found — try the package (com.…) or paste the Google Play link</em>'}</div>` : ''}
+      : `<em>nothing found${(ltCur.appNote || {})[id] ? ' — ' + ltEsc(ltCur.appNote[id]) : ''}. Paste the Facebook App ID (digits) instead</em>`}</div>` : ''}
   </div>`;
 }
+/* ТВОЇ ПРІЛКИ — з вікна Apps (воронки з позначкою APP і package з Play
+   Market), робочі, спершу гео шаблону. «а воно може само підтягувати
+   доступні прілки?» Клік — пошук у Facebook за package; знайшлась одна —
+   вибрана одразу. */
+let ltOwnApps = null;
+async function ltOwnAppsLoad() {
+  if (ltOwnApps) return;
+  try {
+    const { data } = await sb.from('funnels_mapping').select('funnel_name,geo,app_id,status,app_gone_since').eq('is_app', true);
+    const geos = new Set(String((ltCur && ltCur.countries) || '').toUpperCase().split(/[\s,]+/).filter(Boolean));
+    const seen = new Set();
+    ltOwnApps = (data || []).filter(f => f.app_id && /\./.test(f.app_id) && f.status !== 'ban' && !f.app_gone_since)
+      .filter(f => { const k = String(f.app_id); if (seen.has(k)) return false; seen.add(k); return true; })
+      .map(f => ({ name: String(f.funnel_name || f.app_id).replace(/\s*\[[^\]]*\]\s*$/, ''), pkg: String(f.app_id), geo: String(f.geo || '').toUpperCase() }))
+      .sort((a, b) => Number(geos.has(b.geo)) - Number(geos.has(a.geo)) || a.name.localeCompare(b.name));
+  } catch (e) { ltOwnApps = []; }
+}
+window.ltAppOwn = async function (id, k) {
+  const a = (ltOwnApps || [])[k]; if (!a) return;
+  ltCur.appQ[id] = a.pkg;
+  await ltAppSearch(id);
+  const hits = ltCur.appHits[id];
+  if (Array.isArray(hits) && hits.length === 1) ltAppPick(id, 0);
+};
 window.ltAppSearch = async function (id) {
   const q = String((ltCur.appQ || {})[id] || '').trim();
   if (q.length < 2) return;
@@ -427,6 +453,7 @@ window.ltAppSearch = async function (id) {
   try {
     const r = await ltFn({ spec: ltLaunchSpec(), target_account: id, app_search: q });
     ltCur.appHits[id] = r.ok ? (r.j.apps || []) : 'Facebook: ' + (r.j.error || 'HTTP ' + r.status);
+    ltCur.appNote = ltCur.appNote || {}; ltCur.appNote[id] = r.j.note || '';
   } catch (e) { ltCur.appHits[id] = e.message; }
   ltPaintPreview();
 };
@@ -455,6 +482,7 @@ window.ltPreview = async function () {
   if (ltBusy) return;
   // Сторінки кабінетів приходять з перевірки — без неї вибору не буде.
   if ([...ltCur.picked].some(id => !ltCur.pagesOf[id])) await ltCheck();
+  if (ltCur.hasApp) await ltOwnAppsLoad();
   const ids = ltLaunchable();
   const all = ltNumbered(String(ltCur.name || '').trim() || ltCur.r.name, ids.length * ltCur.camps);
   ids.forEach((id, k) => { ltCur.names[id] = all.slice(k * ltCur.camps, (k + 1) * ltCur.camps); });
