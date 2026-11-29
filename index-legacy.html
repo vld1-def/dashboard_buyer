@@ -1639,8 +1639,20 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0; position:abs
        висоту блока не впливає. Внизу — розмиття, поки є що гортати. -->
   <div id="cr-list-col" class="lg:col-span-3 p-0 flex flex-col min-h-[500px]">
      <div id="cr-list-wrap" class="relative flex-1 min-h-0">
-       <div id="creative-list-sidebar" class="absolute inset-0 space-y-2 overflow-y-auto pr-1 custom-scrollbar"></div>
+       <!-- Каркас «як у FB LIVE»: поки вантажиться база креативів — сірі
+            рядки з переливом; renderCreativeSidebar замінює їх списком. -->
+       <div id="creative-list-sidebar" class="absolute inset-0 space-y-2 overflow-y-auto pr-1 custom-scrollbar" aria-busy="true"><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:62%"></i><i class="sk sk-sp"></i></div><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:48%"></i><i class="sk sk-sp"></i></div><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:70%"></i><i class="sk sk-sp"></i></div><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:55%"></i><i class="sk sk-sp"></i></div><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:66%"></i><i class="sk sk-sp"></i></div><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:42%"></i><i class="sk sk-sp"></i></div><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:58%"></i><i class="sk sk-sp"></i></div><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:50%"></i><i class="sk sk-sp"></i></div><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:64%"></i><i class="sk sk-sp"></i></div><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:46%"></i><i class="sk sk-sp"></i></div></div>
      </div>
+  </div>
+
+  <!-- Каркас картки праворуч — ховається разом зі старим «Loading creative
+       database…» (той самий id), щойно список намальовано. -->
+  <div id="creative-placeholder" class="lg:col-span-9 p-6 sk-crcard" aria-hidden="true">
+    <div class="sk-crhd"><i class="sk sk-star"></i><i class="sk" style="width:220px;height:14px"></i><i class="sk sk-btn"></i></div>
+    <div class="sk-crtags"><i class="sk" style="width:46px"></i><i class="sk sk-pill"></i><i class="sk sk-pill"></i><i class="sk" style="width:40px;margin-left:12px"></i><i class="sk sk-pill" style="width:90px"></i></div>
+    <div class="sk-crm"><div><i class="sk" style="width:50%;height:8px"></i><i class="sk sk-big"></i><i class="sk" style="width:40%;height:8px;margin-top:14px"></i><i class="sk sk-mid"></i></div><div><i class="sk" style="width:50%;height:8px"></i><i class="sk sk-big"></i><i class="sk" style="width:40%;height:8px;margin-top:14px"></i><i class="sk sk-mid"></i></div><div><i class="sk" style="width:50%;height:8px"></i><i class="sk sk-big"></i><i class="sk" style="width:40%;height:8px;margin-top:14px"></i><i class="sk sk-mid"></i></div><div><i class="sk" style="width:50%;height:8px"></i><i class="sk sk-big"></i><i class="sk" style="width:40%;height:8px;margin-top:14px"></i><i class="sk sk-mid"></i></div><div><i class="sk" style="width:50%;height:8px"></i><i class="sk sk-big"></i><i class="sk" style="width:40%;height:8px;margin-top:14px"></i><i class="sk sk-mid"></i></div></div>
+    <div class="sk-crtabs"><i class="sk" style="width:70px;height:12px"></i><i class="sk" style="width:84px;height:12px"></i><i class="sk" style="width:64px;height:12px"></i><i class="sk" style="width:110px;height:12px"></i><i class="sk" style="width:104px;height:12px"></i><i class="sk" style="width:82px;height:12px"></i><i class="sk" style="width:72px;height:12px"></i></div>
+    <i class="sk sk-chart"></i>
   </div>
 
   <!-- Колонна 2: Total Stats (col-span-9) -->
@@ -1778,7 +1790,6 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0; position:abs
   </div>
 </div>
 </div>
-        <div id="creative-placeholder" class="py-12 text-center opacity-20 italic text-sm text-dynamic">Loading creative database...</div>
       </div>
       
 <div id="report-builder-section" class="card rounded-3xl overflow-hidden shadow-2xl border border-white/5 mt-8">

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 29.11 01:43">
+  <meta name="build" content="build 29.11 01:46">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9122,8 +9122,27 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
 .tk-bell-t { font: 800 11px Inter, sans-serif; }
 .tk-bell-t:empty { display: none; }
 .tk-remind-row .tk-bell { height: 30px; border-radius: 10px; }
+
+/* Каркас Creative Analyzer під time завантаження (як у FB LIVE). */
+.sk-crrow { display: flex; align-items: center; gap: 10px; padding: 13px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,.05); }
+.sk-crrow .sk { height: 9px; }
+.sk-crrow .sk-st { width: 12px; height: 12px; border-radius: 4px; flex: 0 0 auto; }
+.sk-crrow .sk-sp { width: 34px; margin-left: auto; flex: 0 0 auto; }
+.sk-crcard { display: flex; flex-direction: column; gap: 14px; }
+.sk-crhd, .sk-crtags, .sk-crtabs { display: flex; align-items: center; gap: 8px; }
+.sk-crhd .sk-star { width: 22px; height: 22px; border-radius: 6px; }
+.sk-crhd .sk-btn { width: 96px; height: 24px; border-radius: 8px; }
+.sk-crtags .sk { height: 8px; }
+.sk-crtags .sk-pill { width: 54px; height: 20px; border-radius: 8px; }
+.sk-crm { display: grid; grid-template-columns: repeat(5, 1fr); gap: 22px; margin-top: 6px; }
+.sk-crm > div { display: flex; flex-direction: column; gap: 8px; }
+.sk-crm .sk-big { width: 70%; height: 26px; border-radius: 8px; }
+.sk-crm .sk-mid { width: 55%; height: 18px; border-radius: 6px; }
+.sk-crtabs { margin-top: 18px; gap: 18px; }
+.sk-chart { height: 260px; border-radius: 16px; width: 100%; }
+@media (max-width: 1023px) { .sk-crcard { display: none; } .sk-crm { grid-template-columns: repeat(2, 1fr); } }
   </style>
-  <link rel="stylesheet" href="tw.css?v=2a872aba5c">
+  <link rel="stylesheet" href="tw.css?v=b91342b667">
 </head>
 <body class="font-sans antialiased text-dynamic">
   <script>
@@ -9382,7 +9401,7 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 01:43</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 01:46</div>
     </div>
   </aside>
 
@@ -10047,8 +10066,20 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
        висоту блока не впливає. Внизу — розмиття, поки є що гортати. -->
   <div id="cr-list-col" class="lg:col-span-3 p-0 flex flex-col min-h-[500px]">
      <div id="cr-list-wrap" class="relative flex-1 min-h-0">
-       <div id="creative-list-sidebar" class="absolute inset-0 space-y-2 overflow-y-auto pr-1 custom-scrollbar"></div>
+       <!-- Каркас «як у FB LIVE»: поки вантажиться база креативів — сірі
+            рядки з переливом; renderCreativeSidebar замінює їх списком. -->
+       <div id="creative-list-sidebar" class="absolute inset-0 space-y-2 overflow-y-auto pr-1 custom-scrollbar" aria-busy="true"><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:62%"></i><i class="sk sk-sp"></i></div><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:48%"></i><i class="sk sk-sp"></i></div><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:70%"></i><i class="sk sk-sp"></i></div><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:55%"></i><i class="sk sk-sp"></i></div><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:66%"></i><i class="sk sk-sp"></i></div><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:42%"></i><i class="sk sk-sp"></i></div><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:58%"></i><i class="sk sk-sp"></i></div><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:50%"></i><i class="sk sk-sp"></i></div><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:64%"></i><i class="sk sk-sp"></i></div><div class="sk-crrow"><i class="sk sk-st"></i><i class="sk" style="width:46%"></i><i class="sk sk-sp"></i></div></div>
      </div>
+  </div>
+
+  <!-- Каркас картки праворуч — ховається разом зі старим «Loading creative
+       database…» (той самий id), щойно список намальовано. -->
+  <div id="creative-placeholder" class="lg:col-span-9 p-6 sk-crcard" aria-hidden="true">
+    <div class="sk-crhd"><i class="sk sk-star"></i><i class="sk" style="width:220px;height:14px"></i><i class="sk sk-btn"></i></div>
+    <div class="sk-crtags"><i class="sk" style="width:46px"></i><i class="sk sk-pill"></i><i class="sk sk-pill"></i><i class="sk" style="width:40px;margin-left:12px"></i><i class="sk sk-pill" style="width:90px"></i></div>
+    <div class="sk-crm"><div><i class="sk" style="width:50%;height:8px"></i><i class="sk sk-big"></i><i class="sk" style="width:40%;height:8px;margin-top:14px"></i><i class="sk sk-mid"></i></div><div><i class="sk" style="width:50%;height:8px"></i><i class="sk sk-big"></i><i class="sk" style="width:40%;height:8px;margin-top:14px"></i><i class="sk sk-mid"></i></div><div><i class="sk" style="width:50%;height:8px"></i><i class="sk sk-big"></i><i class="sk" style="width:40%;height:8px;margin-top:14px"></i><i class="sk sk-mid"></i></div><div><i class="sk" style="width:50%;height:8px"></i><i class="sk sk-big"></i><i class="sk" style="width:40%;height:8px;margin-top:14px"></i><i class="sk sk-mid"></i></div><div><i class="sk" style="width:50%;height:8px"></i><i class="sk sk-big"></i><i class="sk" style="width:40%;height:8px;margin-top:14px"></i><i class="sk sk-mid"></i></div></div>
+    <div class="sk-crtabs"><i class="sk" style="width:70px;height:12px"></i><i class="sk" style="width:84px;height:12px"></i><i class="sk" style="width:64px;height:12px"></i><i class="sk" style="width:110px;height:12px"></i><i class="sk" style="width:104px;height:12px"></i><i class="sk" style="width:82px;height:12px"></i><i class="sk" style="width:72px;height:12px"></i></div>
+    <i class="sk sk-chart"></i>
   </div>
 
   <!-- Колонна 2: Total Stats (col-span-9) -->
@@ -10186,7 +10217,6 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
   </div>
 </div>
 </div>
-        <div id="creative-placeholder" class="py-12 text-center opacity-20 italic text-sm text-dynamic">Loading creative database...</div>
       </div>
       
 <div id="report-builder-section" class="card rounded-3xl overflow-hidden shadow-2xl border border-white/5 mt-8">
@@ -20792,8 +20822,8 @@ document.addEventListener('keydown', e => {
             <div class="set-row" data-setting="guide manual instruction pdf методичка інструкція посібник help допомога">
               <span class="set-label">Instruction (PDF)</span>
               <div class="flex gap-2">
-                <a href="docs/manual/Metodychka_CRM.pdf?v=6667facf34" download="Instrukciya_bayera_CRM.pdf" class="set-btn set-btn-primary">Download</a>
-                <a href="docs/manual/Metodychka_CRM.pdf?v=6667facf34" target="_blank" rel="noopener" class="set-btn set-btn-ghost">Open</a>
+                <a href="docs/manual/Metodychka_CRM.pdf?v=952a7f9826" download="Instrukciya_bayera_CRM.pdf" class="set-btn set-btn-primary">Download</a>
+                <a href="docs/manual/Metodychka_CRM.pdf?v=952a7f9826" target="_blank" rel="noopener" class="set-btn set-btn-ghost">Open</a>
               </div>
             </div>
           </div>
