@@ -53,7 +53,7 @@ const cabs = await page.evaluate(() => [...document.querySelectorAll('.lt-cab-ro
 ok('лише живі кабінети (забанений відсутній)', cabs.length === 3 && !cabs.some(x => /Dead/.test(x)), cabs);
 ok('кабінет в іншій валюті позначено', cabs.some(x => /P-555/.test(x) && /other currency/.test(x)), cabs);
 const form = await page.evaluate(() => ({ name: document.getElementById('lt-f-name').value, b: document.getElementById('lt-f-budget').value, g: document.getElementById('lt-f-geo').value }));
-ok('форма заповнена з шаблону', form.name === 'KG Melbet standard' && form.b === '20' && form.g === 'KG', form);
+ok('форма заповнена з шаблону (назва кампанії — з Campaign name шаблону)', form.name === 'MPlay_KG_1' && form.b === '20' && form.g === 'KG', form);
 
 await page.evaluate(() => { ltPick('222', true); ltPick('333', true); });
 await page.evaluate(() => ltCheck());
@@ -356,14 +356,18 @@ const ad = await page.evaluate(async () => {
   ltCur.appQ['222'] = 'chicken road'; await ltAppSearch('222');
   const hits = [...document.querySelectorAll('.lt-pv-app-hit')].map(x => x.innerText.replace(/\s+/g, ' '));
   ltAppPick('222', 0);
+  // назва з макросами, як у шаблонах прілок: {app} = KTID апки, {acc} = ID кабінета
+  ltKtidOf = { 'com.totowwerr.ushhsa': 'TC11003' };
+  ltCur.namePat = 'cy638t_8wxg7hf7_{app}_{acc}'; ltCabNames();
+  const macro = ltCur.names['333'][0];
   // шаблон назв
-  ltCur.namePat = '{app} {geo} {n}'; ltCabNames();
+  ltCur.namePat = '{app} {geo} {n}'; ltKtidOf = {}; ltCabNames();
   const names = [ltCur.names['222'][0], ltCur.names['333'][0]];
   __calls.length = 0;
   await ltLaunch();
   const call = __calls.find(c => !c.check && c.target_account === '222') || {};
   const call3 = __calls.find(c => !c.check && c.target_account === '333') || {};
-  return { auto, heads, opts, st333, fromList, evs, autoPick, hits, names, app: call.app_id, store: call.app_store_url, app3: call3.app_id, ev: call.overrides && call.overrides.event };
+  return { macro, auto, heads, opts, st333, fromList, evs, autoPick, hits, names, app: call.app_id, store: call.app_store_url, app3: call3.app_id, ev: call.overrides && call.overrides.event };
 });
 ok('таблиця кабінетів: колонки App, Event, Page, бюджет, назва, стан', /App/i.test(ad.heads) && /Event/i.test(ad.heads) && /Status/i.test(ad.heads), ad.heads);
 ok('кабінет без списку від Facebook — доступні апки знайдено за packages з вікна Apps', ad.auto === 'Tower Crash', ad.auto);
@@ -373,6 +377,7 @@ ok('вибір зі списку ставить апку з посиланням
 ok('групова дія: подія для вибраних', ad.evs.every(e => e === 'COMPLETE_REGISTRATION'), ad.evs);
 ok('автопідбір за гео ставить апку гео кабінета', ad.autoPick === 'Tower Crash', ad.autoPick);
 ok('пошук апки в Google Play показує знайдене', ad.hits.length === 1 && /Ch1cke N F0rtun E R0ad4/.test(ad.hits[0]), ad.hits);
+ok('назва кампанії: {app} → KTID апки кабінета, {acc} → ID кабінета', ad.macro === 'cy638t_8wxg7hf7_TC11003_333', ad.macro);
 ok('назви за шаблоном {app} {geo} {n}', ad.names[0] === 'Ch1cke N F0rtun E R0ad4 TJ 001' && ad.names[1] === 'Tower Crash TJ 002', ad.names);
 ok('запуск несе апку кабінета, її посилання й подію', ad.app === '888' && /com\.chick\.road/.test(ad.store || '') && ad.ev === 'COMPLETE_REGISTRATION' && ad.app3 === '555', ad);
 

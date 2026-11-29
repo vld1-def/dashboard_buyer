@@ -203,7 +203,9 @@ function ltTargets() {
 window.ltOpen = function (id) {
   const r = ltRows.find(x => x.id === id); if (!r) return;
   const s = ltSummary(r.spec || {});
-  ltCur = { r, s, picked: new Set(), q: '', name: r.name, budget: s.budgetVal ? String(Math.round(s.budgetVal * 100) / 100) : '',
+  /* «я налаштував назву кампанії, а в превʼю підтягується назва
+     шаблону». Назва кампанії — з шаблону (Campaign name), а не його ім'я. */
+  ltCur = { r, s, picked: new Set(), q: '', name: String(((r.spec || {}).campaign || {}).name || '').trim() || r.name, budget: s.budgetVal ? String(Math.round(s.budgetVal * 100) / 100) : '',
             countries: s.countries.join(', '), camps: 1, adCopies: 1, pagesOf: {}, pageFor: {}, appsOf: {}, appFor: {}, pixelsOf: {}, pixelFor: {}, names: {},
             spec: JSON.parse(JSON.stringify(r.spec || {})), off: new Set() };
   ltRes = {};
@@ -481,6 +483,7 @@ window.ltAppPick = function (id, k) {
   });
   ltCur.appHits[id] = null;
   if (ltCur.appOpen) ltCur.appOpen[id] = false;
+  if (/\{app\}/i.test(ltCur.namePat || '')) ltCabNames(true);
   ltPaintPreview();
 };
 /* ═══ ТАБЛИЦЯ КАБІНЕТІВ — масовий запуск ═══
@@ -547,8 +550,8 @@ function ltCabTable(ids) {
         <input class="lt-ed-in lt-ct-g lt-ct-bud" placeholder="Budget/day" inputmode="decimal" onchange="ltCabGroup('budget', this.value); this.value=''" ${dis}>`
         : '<span class="lt-ct-mu">Tick cabinets to change them together</span>'}
       <span class="lt-ct-sp"></span>
-      <input class="lt-ed-in lt-ct-pat" value="${ltEsc(ltCur.namePat || '')}" placeholder="Name pattern: {app} {geo} {n}" oninput="ltCur.namePat=this.value" ${dis}>
-      <button type="button" class="lt-md-btn" onclick="ltCabNames()" ${dis} title="Name every campaign by the pattern: {app} — the cabinet’s app, {geo}, {cab} — cabinet, {n} — 001, 002…">Apply names</button>
+      <input class="lt-ed-in lt-ct-pat" value="${ltEsc(ltCur.namePat || '')}" placeholder="Name: {app} {acc} {geo} {date} {n}" oninput="ltCur.namePat=this.value;ltCur.name=this.value" ${dis}>
+      <button type="button" class="lt-md-btn" onclick="ltCabNames()" ${dis} title="Name every campaign by the pattern: {app} — KTID of the cabinet’s app, {acc} — cabinet ID, {geo}, {cab} — cabinet name, {date} — today, {n} — 001, 002…">Apply names</button>
       ${ltCur.hasApp ? `<button type="button" class="lt-md-btn" onclick="ltCabAuto()" ${dis} title="Give every cabinet without an app an app of its geo — from the apps Facebook says it can use">Auto-match apps by geo</button>` : ''}
     </div>`;
   const rows = ids.map(id => {
@@ -594,13 +597,14 @@ window.ltCabApp = function (id, v) {
   if (v === '__search') { ltCur.appOpen[id] = true; ltPaintPreview(); return; }
   const a = ltCabAppUnion([id]).find(x => x.id === v);
   ltCabSetApp(id, a || null);
+  if (/\{app\}/i.test(ltCur.namePat || '')) ltCabNames(true);
   ltCur.appOpen[id] = false;
   ltPaintPreview();
 };
 window.ltCabGroup = function (k, v) {
   if (!v) return;
   const ids = ltLaunchable().filter(id => ltCur.sel.has(id));
-  if (k === 'app') { const a = ltCabAppUnion(ltLaunchable()).find(x => x.id === v); ids.forEach(id => ltCabSetApp(id, a)); }
+  if (k === 'app') { const a = ltCabAppUnion(ltLaunchable()).find(x => x.id === v); ids.forEach(id => ltCabSetApp(id, a)); if (/\{app\}/i.test(ltCur.namePat || '')) ltCabNames(true); }
   if (k === 'event') ids.forEach(id => { ltCur.eventFor[id] = v; });
   if (k === 'budget') { const n = Number(String(v).replace(',', '.')); if (n > 0) ids.forEach(id => { ltCur.budgetFor[id] = String(n); }); }
   if (k === 'page') {
@@ -612,19 +616,56 @@ window.ltCabGroup = function (k, v) {
 };
 /* Назви за шаблоном: {app} {geo} {cab} {n}. Номер — наскрізний по всіх
    кампаніях запуску, як і було (001, 002…). */
-window.ltCabNames = function () {
+/* Підстановки в назві кампанії — для КОЖНОГО кабінета окремо:
+   {app}  — KTID апки (воронка з цим package у вікні Apps); нема — назва апки;
+   {acc}  — ID кабінета; {geo} — його гео; {cab} — назва кабінета;
+   {date} / {date:DD/MM} — сьогоднішня дата; {n} — номер 001, 002…
+   Без {n} і з кількома кампаніями на кабінет номер дописується в кінець. */
+let ltKtidOf = null;
+async function ltKtidLoad() {
+  if (ltKtidOf) return;
+  ltKtidOf = {};
+  try {
+    const { data } = await sb.from('funnels_mapping').select('app_id,ktid').eq('is_app', true);
+    (data || []).forEach(f => { if (f.app_id && f.ktid) ltKtidOf[String(f.app_id)] = String(f.ktid); });
+  } catch (e) { /* без KTID — підставимо назву апки */ }
+}
+function ltAppPkg(id) { return ((String((ltCur.appStoreFor || {})[id] || '')).match(/id=([\w.]+)/) || [])[1] || ''; }
+function ltNameFill(pat, id, n) {
+  const t = ltCabT(id);
+  const pkg = ltAppPkg(id);
+  const app = (ltKtidOf && pkg && ltKtidOf[pkg]) || (ltCur.appNameFor || {})[id] || '';
+  const date = (f) => { const d = new Date(), p2 = x => String(x).padStart(2, '0');
+    return String(f || 'DD.MM').replace(/YYYY/g, d.getFullYear()).replace(/YY/g, p2(d.getFullYear() % 100)).replace(/DD/g, p2(d.getDate())).replace(/MM/g, p2(d.getMonth() + 1)); };
+  return String(pat).replace(/\{app\}/gi, app).replace(/\{acc\}/gi, id).replace(/\{geo\}/gi, ltCabGeo(id))
+    .replace(/\{cab\}/gi, t.name || t.fbName || id).replace(/\{date(?::([^}]*))?\}/gi, (m, f) => date(f))
+    .replace(/\{n\}/gi, String(n).padStart(3, '0')).trim();
+}
+window.ltCabNames = function (silent) {
   const pat = String(ltCur.namePat || '').trim();
-  if (!pat) { if (typeof toast === 'function') toast('Type a pattern, e.g. {app} {geo} {n}', 'warn'); return; }
+  if (!pat) { if (!silent && typeof toast === 'function') toast('Type a pattern, e.g. {app} {geo} {n}', 'warn'); return; }
+  const hasN = /\{n\}/i.test(pat);
   let n = 0;
-  ltLaunchable().forEach(id => {
-    const t = ltCabT(id);
-    ltCur.names[id] = (ltCur.names[id] || ['']).map(() => {
+  const ids = ltLaunchable();
+  const many = ids.length * (ltCur.camps || 1) > 1;
+  ids.forEach(id => {
+    ltCur.names[id] = Array.from({ length: ltCur.camps || 1 }, () => {
       n++;
-      return pat.replace(/\{app\}/g, ltCur.appNameFor[id] || '').replace(/\{geo\}/g, ltCabGeo(id))
-        .replace(/\{cab\}/g, t.name || t.fbName || id).replace(/\{n\}/g, String(n).padStart(3, '0')).replace(/\s+/g, ' ').trim();
+      const v = ltNameFill(pat, id, n);
+      if (hasN || !many) return v;
+      /* Як і було: «… 001» в кінці ШАБЛОНУ рахується далі (002, 003…).
+         Число з підстановки ({acc}) не чіпаємо. Назви, що вже різні по
+         кабінетах ({acc}/{cab}), нумеруємо лише всередині кабінета. */
+      if (/\d+$/.test(pat)) {
+        const m = v.match(/^(.*?)(\d+)$/);
+        return m[1] + String(Number(m[2]) + n - 1).padStart(m[2].length, '0');
+      }
+      const uniq = /\{(acc|cab)\}/i.test(pat);
+      if (uniq && (ltCur.camps || 1) <= 1) return v;
+      return v + ' ' + String(uniq ? ((n - 1) % (ltCur.camps || 1)) + 1 : n).padStart(3, '0');
     });
   });
-  ltPaintPreview();
+  if (!silent) ltPaintPreview();
 };
 /* Автопідбір: апка гео кабінета з доступних йому; різним кабінетам того
    самого гео — по черзі різні апки, щоб не лити всім одне й те саме. */
@@ -648,6 +689,7 @@ window.ltCabAuto = async function () {
     fit.sort((x, y) => (used[x.id] || 0) - (used[y.id] || 0));
     ltCabSetApp(id, fit[0]); used[fit[0].id] = (used[fit[0].id] || 0) + 1; set++;
   });
+  if (/\{app\}/i.test(ltCur.namePat || '')) ltCabNames(true);
   if (typeof toast === 'function') toast('Apps set: ' + set + (miss ? ' · ' + miss + ' cabinet(s) have no app of their geo — pick by hand' : ''), miss ? 'warn' : 'ok');
   ltPaintPreview();
 };
@@ -668,8 +710,10 @@ window.ltPreview = async function () {
   const ids = ltLaunchable();
   /* Апки, доступні кабінетам, — у фоні: Preview не чекає. */
   ltAppsAuto(ids).then(() => { if (document.querySelector('#lt-modal .lt-pv')) ltPaintPreview(); });
-  const all = ltNumbered(String(ltCur.name || '').trim() || ltCur.r.name, ids.length * ltCur.camps);
-  ids.forEach((id, k) => { ltCur.names[id] = all.slice(k * ltCur.camps, (k + 1) * ltCur.camps); });
+  // Назва з першого кроку — це і є шаблон назви (поле в таблиці — те саме).
+  ltCur.namePat = String(ltCur.name || '').trim() || ltCur.r.name;
+  await ltKtidLoad();
+  ltCabNames(true);
   ltPaintPreview();
 };
 
