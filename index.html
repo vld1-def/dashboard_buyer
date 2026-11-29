@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 29.11 01:40">
+  <meta name="build" content="build 29.11 01:43">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9382,7 +9382,7 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 01:40</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 01:43</div>
     </div>
   </aside>
 
@@ -29158,7 +29158,9 @@ function dcRenderWarn(unlinked) {
   function buildCal(){
     if (calEl) return;
     calEl=document.createElement('div'); calEl.id='glass-cal';
-    calEl.addEventListener('mousedown', e=>e.preventDefault()); // не забирати фокус
+    // Не забирати фокус з поля дати — але списки часу мусять відкриватись:
+    // preventDefault на них глушив вибір години й хвилин узагалі.
+    calEl.addEventListener('mousedown', e=>{ if(!e.target.closest('select')) e.preventDefault(); });
     // Будь-який клік усередині календаря не доходить до document → нічого не закривається,
     // навіть якщо перемальовка встигла від'єднати клікнутий вузол.
     calEl.addEventListener('click', e=>e.stopPropagation());
@@ -29205,10 +29207,6 @@ function dcRenderWarn(unlinked) {
         <b>:</b>
         <select class="gc-sel" data-t="m">${Array.from({length:12},(_,i)=>i*5).map(mi=>`<option value="${mi}" ${mi===calM?'selected':''}>${String(mi).padStart(2,'0')}</option>`).join('')}</select>
       </div>
-      <div class="gc-quick">
-        <span class="gc-chip" data-q="h1">In 1 h</span>
-        <span class="gc-chip" data-q="tm">Tomorrow 10:00</span>
-      </div>
       <div class="gc-foot">
         <span class="gc-btn" data-act="clear">Clear</span>
         <span class="gc-btn gc-set" data-act="set">Set</span>
@@ -29219,12 +29217,9 @@ function dcRenderWarn(unlinked) {
     calEl.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>{ calView.setMonth(calView.getMonth()+Number(b.dataset.nav)); renderCal(); });
     if (calTimeMode) {
       calEl.querySelectorAll('.gc-d:not(.past)').forEach(c=>c.onclick=()=>{ calDay=c.dataset.v; renderCal(); });
-      calEl.querySelectorAll('.gc-sel').forEach(x=>x.onchange=()=>{ if(x.dataset.t==='h') calH=+x.value; else calM=+x.value; });
-      calEl.querySelectorAll('.gc-chip').forEach(c=>c.onclick=()=>{
-        const d=new Date();
-        if (c.dataset.q==='h1') { d.setHours(d.getHours()+1); d.setMinutes(Math.ceil(d.getMinutes()/5)*5,0,0); }
-        else { d.setDate(d.getDate()+1); d.setHours(10,0,0,0); }
-        calDay=fmtDate(d); calH=d.getHours(); calM=d.getMinutes()%60; setTimeVal();
+      calEl.querySelectorAll('.gc-sel').forEach(x=>{
+        x.onchange=()=>{ if(x.dataset.t==='h') calH=+x.value; else calM=+x.value; };
+        x.onclick=e=>e.stopPropagation();
       });
       calEl.querySelector('[data-act="set"]').onclick=()=>{ if(!calDay) calDay=todayStr; setTimeVal(); };
       calEl.querySelector('[data-act="clear"]').onclick=()=>setVal('');
@@ -29257,11 +29252,18 @@ function dcRenderWarn(unlinked) {
     } else calView = input.value ? new Date(input.value+'T00:00:00') : new Date();
     calEl.classList.toggle('is-time', calTimeMode);
     renderCal();
-    const r=calAnchor.getBoundingClientRect();
+    /* body має zoom (.9): координати з getBoundingClientRect — екранні, а
+       left/top фіксованого елемента всередині body множаться на zoom.
+       Ділимо, інакше календар зсувався вгору-вліво й накривав кнопку. */
+    const z=parseFloat(getComputedStyle(document.body).zoom)||1;
+    const rr=calAnchor.getBoundingClientRect();
+    const r={ left: rr.left/z, right: rr.right/z, top: rr.top/z, bottom: rr.bottom/z };
+    const W=window.innerWidth/z, H=window.innerHeight/z;
     const w=252, h=calTimeMode ? 400 : 320;
-    let x=Math.min(Math.max(8, r.left), window.innerWidth-w-8);
+    let x=calTimeMode ? r.right-w : r.left;
+    x=Math.min(Math.max(8, x), W-w-8);
     let yTop=r.bottom+8;
-    if (yTop+h > window.innerHeight-8) yTop=Math.max(8, r.top-h-8);
+    if (yTop+h > H-8) yTop=Math.max(8, r.top-h-8);
     calEl.style.left=x+'px'; calEl.style.top=yTop+'px';
     calEl.classList.add('open');
     calJustOpened=true;
