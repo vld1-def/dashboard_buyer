@@ -61,7 +61,7 @@ const CORS = {
 };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-const FN_VERSION = '2026-11-29.13';
+const FN_VERSION = '2026-11-30.1';
 const DEADLINE_MS = 120_000;
 const MAX_ADSETS = 20;
 const MAX_ADS = 60;
@@ -337,11 +337,25 @@ async function preflight(spec: Json, T: { token: string; currency: string; statu
       try {
         const j = await graph('/act_' + tgt + '/' + edge, T.token, { fields: 'id,name,object_store_urls', limit: 200 });
         list = list || [];
-        (j.data || []).forEach((x: Json) => {
-          const st = x.object_store_urls || {};
-          if (!(st.google_play || st.itunes || st.itunes_ipad)) return;
-          if (!list!.some(a => a.id === String(x.id))) list!.push({ id: String(x.id), name: String(x.name || x.id), store: st });
-        });
+        for (const x of (j.data || []) as Json[]) {
+          let st = x.object_store_urls || {};
+          /* «пошарив нові прілки на кабінети, а в срм вони не підтягнулись»:
+             щойно пошарена апка в /applications може прийти БЕЗ
+             object_store_urls — раніше такі мовчки відкидались. Дочитуємо
+             посилання з самої апки; службову апку токена (у
+             advertisable_applications, без магазину) так само пропускаємо. */
+          if (!(st.google_play || st.itunes || st.itunes_ipad) && edge === 'applications') {
+            try { st = (await graph('/' + String(x.id), T.token, { fields: 'object_store_urls' })).object_store_urls || {}; } catch (_e) { /* далі */ }
+          }
+          if (!(st.google_play || st.itunes || st.itunes_ipad)) {
+            if (edge === 'applications' && !list!.some(a => a.id === String(x.id)))
+              list!.push({ id: String(x.id), name: String(x.name || x.id) + ' · no store link', store: {} });
+            continue;
+          }
+          const k = list!.findIndex(a => a.id === String(x.id));
+          if (k < 0) list!.push({ id: String(x.id), name: String(x.name || x.id), store: st });
+          else if (!Object.keys(list![k].store || {}).length) list![k] = { id: String(x.id), name: String(x.name || x.id), store: st };
+        }
       } catch (e) { errs.push(edge + ': ' + String((e as Error).message || e).slice(0, 160)); }
     }
     if (!list) listErr = errs.join('; ');
@@ -367,7 +381,8 @@ async function preflight(spec: Json, T: { token: string; currency: string; statu
         const st = a.store || {};
         fix.app = a.id; fix.appName = a.name; fix.appFrom = tplApp; fix.appStoreFrom = tplStore;
         fix.appStore = String((ios ? (st.itunes || st.itunes_ipad) : (st.google_play || st.itunes)) || '');
-        checks.push({ level: 'ok', text: 'app ' + a.name + (pick === wantApp && pick !== tplApp ? ' (picked)' : '') });
+        checks.push(fix.appStore ? { level: 'ok', text: 'app ' + a.name + (pick === wantApp && pick !== tplApp ? ' (picked)' : '') }
+          : { level: 'warn', text: 'app ' + a.name + ': Facebook gave no store link — if the launch is refused, pick it via “Search Google Play / App ID” with its package' });
       }
     }
   }

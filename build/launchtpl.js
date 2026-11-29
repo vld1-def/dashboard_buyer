@@ -442,7 +442,9 @@ function ltPvAppBox(id) {
 let ltPkgs = null;
 async function ltAppsAuto(ids) {
   if (!ltCur.hasApp) return;
-  const need = ids.filter(id => !((ltCur.appsOf || {})[id] || []).length && !(ltCur.appsAuto || {})[id]);
+  /* Шукаємо для КОЖНОГО кабінета, а не лише з порожнім списком: нову
+     пошарену апку Facebook часто віддає лише пошуком з доступом. */
+  const need = ids.filter(id => !(ltCur.appsAuto || {})[id]);
   if (!need.length) return;
   if (!ltPkgs) {
     try {
@@ -463,6 +465,29 @@ async function ltAppsAuto(ids) {
     } catch (e) { ltCur.appsAuto[id] = 'done'; }
   }));
 }
+/* ↻ Оновити апки: «пошарив нові прілки, а в срм не підтягнулись». Заново
+   питає Facebook про апки кожного кабінета (без повної перевірки), потім —
+   пошук за packages з вікна Apps. Вибране не скидається. */
+window.ltPvRefreshApps = async function () {
+  if (ltBusy) return;
+  const ids = ltLaunchable();
+  ltPkgs = null; ltCur.appsAuto = {};
+  ids.forEach(id => { ltCur.appsAuto[id] = 'busy'; });
+  ltPaintPreview();
+  await Promise.all(ids.map(async id => {
+    try {
+      const r = await ltFn({ spec: ltLaunchSpec(), target_account: id, check: true, page_id: ltCur.pageFor[id] || '',
+                             app_id: (ltCur.appFor || {})[id] || '', pixel_id: (ltCur.pixelFor || {})[id] || '',
+                             app_store_url: (ltCur.appStoreFor || {})[id] || '', app_name: (ltCur.appNameFor || {})[id] || '' });
+      if (r.ok && Array.isArray(r.j.apps)) { ltCur.appsOf[id] = r.j.apps; ltCur.appsErr[id] = r.j.apps_err || ''; }
+    } catch (e) { /* лишаємо старий список */ }
+    ltCur.appsAuto[id] = '';
+  }));
+  await ltAppsAuto(ids);
+  const n = ids.reduce((a, id) => a + ((ltCur.appsOf || {})[id] || []).length, 0);
+  toast('Apps refreshed — ' + n + ' available across ' + ids.length + ' cabinet(s)', 'ok', 3000);
+  ltPaintPreview();
+};
 window.ltAppFromList = function (id, appId) {
   const a = ((ltCur.appsOf || {})[id] || []).find(x => x.id === appId);
   if (!a) { ltCur.appFor[id] = ''; ltCur.appNameFor[id] = ''; ltCur.appStoreFor[id] = ''; ltPaintPreview(); return; }
@@ -867,7 +892,7 @@ function ltPaintPreview() {
       <div class="lt-head-r"><button type="button" class="lt-x" onclick="ltClose()" title="Close (Esc)" ${dis}>×</button></div></div>
     <div class="lt-pv lt-x-body">
       <div class="lt-x-col lt-x-cabs">
-        <div class="lt-x-ch">Cabinets · ${ids.length}<span class="lt-x-sp"></span>${ltCur.hasApp ? `<button type="button" class="lt-md-btn" onclick="ltCabAuto()" ${dis} title="Give every cabinet without an app an app of its geo">Auto apps</button>` : ''}</div>
+        <div class="lt-x-ch">Cabinets · ${ids.length}<span class="lt-x-sp"></span>${ltCur.hasApp ? `<button type="button" class="lt-md-btn" onclick="ltPvRefreshApps()" ${dis} title="Ask Facebook again which apps each cabinet can use — after you shared new apps">↻ Apps</button><button type="button" class="lt-md-btn" onclick="ltCabAuto()" ${dis} title="Give every cabinet without an app an app of its geo">Auto apps</button>` : ''}</div>
         <div class="lt-x-scroll">
           <button type="button" class="lt-x-cab${!ltCur.scope ? ' is-on' : ''}" onclick="ltPvScope('')"><span class="lt-x-av is-all">∀</span><span class="lt-x-cn"><b>All cabinets</b><small>${ids.length} · shared settings</small></span></button>
           ${ids.map(ltPvCabRow).join('')}
