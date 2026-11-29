@@ -996,7 +996,12 @@ async function lcLoad() {
 }
 
 /* У скількох шаблонах стоїть файл: шукаємо його шлях у знімках. */
-const lcUsed = path => (ltRows || []).filter(r => JSON.stringify(r.spec || {}).includes(path)).length;
+/* Знімки шаблонів рядками — ОДИН раз на малювання, а не на кожну плитку:
+   на 400+ файлах Drive JSON.stringify усіх шаблонів для кожної плитки й
+   гальмував відкриття бібліотеки. */
+let lcSpecMemo = null;
+const lcSpecs = () => (lcSpecMemo || (lcSpecMemo = (ltRows || []).map(r => JSON.stringify(r.spec || {}))));
+const lcUsed = path => lcSpecs().filter(s => s.includes(path)).length;
 
 function lcBox() {
   let el = document.getElementById('lc-modal');
@@ -1016,8 +1021,10 @@ window.lcOpen = async function (pick) {
   if (!lcDriveOn() && lcSrc === 'drive') lcSrc = 'up';
   const el = lcBox(); el.classList.remove('hidden');
   el.querySelector('.lc-card').innerHTML = '<div class="lt-empty">Loading the library…</div>';
-  try { await lcLoad(); } catch (e) { if (lcSrc === 'up') { el.querySelector('.lc-card').innerHTML = `<div class="lt-empty">${ltEsc(e.message)}</div>`; return; } }
-  if (lcSrc === 'drive') await lcDriveLoad();
+  /* Вкладка Drive не чекає списку «Uploaded» — він вантажиться поруч. */
+  const up = lcLoad();
+  if (lcSrc === 'drive') { up.catch(() => {}); await lcDriveLoad(); }
+  else { try { await up; } catch (e) { el.querySelector('.lc-card').innerHTML = `<div class="lt-empty">${ltEsc(e.message)}</div>`; return; } }
   lcPaint();
 };
 window.lcSrcSet = async function (k) {
@@ -1042,7 +1049,7 @@ window.lcPickFor = function (i, lang) {
 function lcDriveTile(f) {
   const kind = /^video\//.test(f.mimeType) ? 'video' : 'image';
   const src = 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(f.id) + '&sz=w400';
-  const used = (ltRows || []).filter(r => JSON.stringify(r.spec || {}).includes(f.id)).length;
+  const used = lcUsed(f.id);
   const fid = ltEsc(f.id).replace(/'/g, '');
   return `<div class="lc-tile is-pick" onclick="${lcPick ? `lcDriveChoose('${fid}')` : `lcViewDrive('${fid}')`}">
     <div class="lc-prev"><img src="${ltEsc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">
@@ -1056,6 +1063,35 @@ function lcDriveTile(f) {
       ${lcCa ? lcCaLine(f.name) + lcTagChips(f.name) : `<div class="lc-sub">${f.size ? (Number(f.size) / 1048576).toFixed(1) + ' MB · ' : ''}${used ? 'in ' + used + ' template' + (used > 1 ? 's' : '') : 'not used yet'}</div>`}
     </div></div>`;
 }
+
+/* ПОРЦІЯМИ: спершу 50 найновіших, решта — коли догортаєш до кінця.
+   «спочатку прогружай перші 50 нових, а старі пізніше». Обидва списки
+   вже відсортовані від нових (Drive — modifiedTime, завантажені —
+   created_at). Малювали все одразу: сотні плиток і сотні мініатюр. */
+const LC_PAGE = 50;
+let lcRowsNow = [], lcTileFn = null, lcShown = LC_PAGE, lcObs = null;
+function lcGrid(rows, tile, empty) {
+  lcSpecMemo = null;
+  lcRowsNow = rows; lcTileFn = tile; lcShown = LC_PAGE;
+  if (!rows.length) return empty;
+  return rows.slice(0, lcShown).map(tile).join('')
+    + (rows.length > lcShown ? '<div class="lc-more" id="lc-more">Loading more…</div>' : '');
+}
+function lcMoreWatch() {
+  if (lcObs) { lcObs.disconnect(); lcObs = null; }
+  const m = document.getElementById('lc-more');
+  if (!m || typeof IntersectionObserver === 'undefined') return;
+  lcObs = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) lcMore(); },
+    { root: m.closest('.lc-grid') || null, rootMargin: '600px' });
+  lcObs.observe(m);
+}
+window.lcMore = function () {
+  const m = document.getElementById('lc-more'); if (!m || !lcTileFn) return;
+  const next = lcRowsNow.slice(lcShown, lcShown + LC_PAGE);
+  lcShown += next.length;
+  m.insertAdjacentHTML('beforebegin', next.map(lcTileFn).join(''));
+  if (lcShown >= lcRowsNow.length) { if (lcObs) lcObs.disconnect(); m.remove(); }
+};
 
 function lcPaint() {
   const card = document.querySelector('#lc-modal .lc-card'); if (!card) return;
@@ -1093,7 +1129,8 @@ function lcPaint() {
       <label class="lt-md-btn lc-up">+ Upload<input type="file" accept="${lcPick && lcPick.only === 'video' ? 'video/*' : 'video/*,image/*'}" multiple hidden onchange="lcUpload(this)"></label>
       <span class="lc-count">${rows.length} of ${lcRows.length}</span>
     </div>
-    <div class="lc-grid">${rows.map(tile).join('') || `<div class="lt-empty">${lcRows.length ? 'Nothing matches.' : 'Nothing here yet — upload a video or an image.'}</div>`}</div>`;
+    <div class="lc-grid">${lcGrid(rows, tile, `<div class="lt-empty">${lcRows.length ? 'Nothing matches.' : 'Nothing here yet — upload a video or an image.'}</div>`)}</div>`;
+  lcMoreWatch();
 }
 
 window.lcSet = async function (id, k, v) {
@@ -1319,5 +1356,6 @@ function lcPaintDrive(card) {
       <span class="lc-count">${rows.length} of ${all.length}</span>
     </div>
     <div class="lc-grid">${lcDriveErr ? `<div class="lt-empty">Google Drive: ${ltEsc(lcDriveErr)}</div>`
-      : rows.map(lcDriveTile).join('') || `<div class="lt-empty">${all.length ? 'Nothing matches.' : 'No videos or images in the Drive folder.'}</div>`}</div>`;
+      : lcGrid(rows, lcDriveTile, `<div class="lt-empty">${all.length ? 'Nothing matches.' : 'No videos or images in the Drive folder.'}</div>`)}</div>`;
+  lcMoreWatch();
 }
