@@ -1022,6 +1022,7 @@ function ltPaintEdit() {
           ${cbo ? '' : `<label><span>Budget/day ${ltEsc(cur)}</span><input class="lt-ed-in" inputmode="decimal" value="${ltMoney2(a.daily_budget)}" oninput="ltEdSet(${i},'budget',this.value)"></label>`}
           <label><span>Countries</span><input class="lt-ed-in" value="${ltEsc((g.countries || []).join(', '))}" oninput="ltEdSet(${i},'countries',this.value)"></label>
           <label><span>Age</span><span class="lt-ed-age"><input class="lt-ed-in" inputmode="numeric" value="${ltEsc(t.age_min || '')}" oninput="ltEdSet(${i},'age_min',this.value)" placeholder="18">–<input class="lt-ed-in" inputmode="numeric" value="${ltEsc(t.age_max || '')}" oninput="ltEdSet(${i},'age_max',this.value)" placeholder="65"></span></label>
+          ${ltPlatBox(i, t)}
           <span class="lt-ed-meta">${ltEsc(String(a.optimization_goal || '').toLowerCase().replace(/_/g, ' '))}${a.promoted_object && a.promoted_object.custom_event_type ? ' · ' + ltEsc(String(a.promoted_object.custom_event_type).toLowerCase()) : ''}${a.is_dynamic_creative ? ' · dynamic creative (off in copies)' : ''}</span>
         </div>
       </div></div>`;
@@ -1054,6 +1055,26 @@ window.ltEdToggle = function (k, on) { if (on) ltEd.off.delete(k); else ltEd.off
 window.ltEdCamp = function (v) {
   const n = Number(String(v).replace(',', '.'));
   ltEd.spec.campaign.daily_budget = n > 0 ? String(Math.round(n * 100)) : ltEd.spec.campaign.daily_budget;
+};
+/* ПЛАТФОРМИ АДСЕТУ — як «Platforms» в Ads Manager. targeting.
+   publisher_platforms; порожньо в шаблоні = Advantage+ (усі). Знята
+   платформа забирає й свої позиції (instagram_positions…), інакше
+   Facebook відмовить: позиція без платформи. Зняли всі — назад до «усіх». */
+const LT_PLATS = [['facebook', 'Facebook'], ['instagram', 'Instagram'], ['audience_network', 'Audience Network'], ['messenger', 'Messenger'], ['whatsapp', 'WhatsApp'], ['threads', 'Threads']];
+function ltPlatBox(i, t) {
+  const pp = Array.isArray(t.publisher_platforms) && t.publisher_platforms.length ? t.publisher_platforms : null;
+  return `<div class="lt-plat"><span>Platforms${pp ? '' : ' · all (Advantage+)'}</span><div>${LT_PLATS.map(([k, l]) =>
+    `<label class="lt-plat-c"><input type="checkbox" ${!pp || pp.includes(k) ? 'checked' : ''} onchange="ltEdPlat(${i}, '${k}', this.checked)">${l}</label>`).join('')}</div></div>`;
+}
+window.ltEdPlat = function (i, k, on) {
+  const a = ltEd.spec.adsets[i]; a.targeting = a.targeting || {};
+  const t = a.targeting;
+  let pp = Array.isArray(t.publisher_platforms) && t.publisher_platforms.length ? t.publisher_platforms.slice() : LT_PLATS.map(x => x[0]);
+  pp = on ? [...new Set([...pp, k])] : pp.filter(x => x !== k);
+  delete t[k + '_positions'];
+  if (!pp.length || pp.length === LT_PLATS.length) { delete t.publisher_platforms; LT_PLATS.forEach(([x]) => { if (!pp.length) delete t[x + '_positions']; }); }
+  else t.publisher_platforms = pp;
+  ltPaintEdit();
 };
 window.ltEdSet = function (i, k, v) {
   const a = ltEd.spec.adsets[i];

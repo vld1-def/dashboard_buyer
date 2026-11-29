@@ -61,7 +61,7 @@ const CORS = {
 };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-const FN_VERSION = '2026-11-29.7';
+const FN_VERSION = '2026-11-29.9';
 const DEADLINE_MS = 120_000;
 const MAX_ADSETS = 20;
 const MAX_ADS = 60;
@@ -451,6 +451,12 @@ function shape(spec: Json, ov: Json, fix: Fix, same: boolean): { camp: Json; ads
         const o: Json = JSON.parse(JSON.stringify(oss));
         if (P) o.page_id = P;
         delete o.instagram_actor_id; delete o.instagram_user_id;
+        /* Відео й картинка креатива належать кабінету-зразку: новий кабінет
+           їх не бачить, і Facebook відмовляв — замість креатива виходила
+           заготовка («Placeholder», чорна картинка, без кнопки). Тому
+           спершу — та сама копія з відео, ПЕРЕНЕСЕНИМ у цей кабінет
+           (__copyVid), і лише потім — як є. */
+        if (o.video_data && o.video_data.video_id) cands.push({ ...nm, object_story_spec: o, ...tags, __copyVid: true });
         cands.push({ ...nm, object_story_spec: o, ...tags });
       }
       if (P) {
@@ -907,6 +913,14 @@ Deno.serve(async (req) => {
         let cr: Json = cr0;
         if (cr0.__lang) cr = await langCreative(cr0);
         else if (cr0.__media) cr = await mediaCreative(cr0);
+        else if (cr0.__copyVid) {
+          cr = JSON.parse(JSON.stringify(cr0)); delete cr.__copyVid;
+          const vd = cr.object_story_spec.video_data;
+          const got = await copySourceVideo(String(vd.video_id));
+          vd.video_id = got.video_id;
+          delete vd.image_hash;                    // хеш картинки — старого кабінета
+          if (got.thumb) vd.image_url = got.thumb; // кадр уже з цього кабінета
+        }
         else if (cr0.__ph) {
           cr = JSON.parse(JSON.stringify(cr0)); delete cr.__ph;
           if (cr0.__ph === 'img') {
@@ -924,12 +938,23 @@ Deno.serve(async (req) => {
         /* {acc} і {pixel} у URL-параметрах — ID цього кабінета й піксель
            адсета (вже підмінений на піксель кабінета, якщо треба). */
         if (cr.url_tags) cr = { ...cr, url_tags: fillTags(String(cr.url_tags), String(ad.adset_id || '')) };
+        /* MULTI-ADVERTISER ADS — ВИМКНЕНО. «галочки, що я казав, не знялись».
+           В Ads Manager ця галочка за замовчуванням стоїть; через API її
+           знімає contextual_multi_ads.enroll_status = OPT_OUT на креативі.
+           Якщо Facebook поля не прийме — креатив усе одно створюємо без нього
+           і кажемо про це в попередженнях, а не валимо залив. */
+        if (!cr.creative_id && !cr.contextual_multi_ads && (body?.overrides || {}).multi_ads !== true) cr = { ...cr, contextual_multi_ads: { enroll_status: 'OPT_OUT' } };
         const makeCr = async (): Promise<string> => {
           if (cr.creative_id) return String(cr.creative_id);
           for (let w = 0; ; w++) {
             try { return String((await graph(act + '/adcreatives', T.token, cr, 'POST')).id || ''); }
             catch (e) {
               const m = String((e as Error).message);
+              if (cr.contextual_multi_ads && /contextual_multi_ads|enroll_status/i.test(m) && w < 6) {
+                delete cr.contextual_multi_ads;
+                warns.push(label + ': Facebook did not take “Multi-advertiser ads: off” — check that box in Ads Manager (' + m.slice(0, 140) + ')');
+                continue;
+              }
               // Відео ще обробляється — чекаємо й пробуємо ще.
               if (/not ready|being processed|still processing/i.test(m) && w < 6 && Date.now() < deadline - 12_000) {
                 await new Promise(r => setTimeout(r, 6000)); continue;
@@ -974,7 +999,7 @@ Deno.serve(async (req) => {
         }
       };
       let done = -1, last = '';
-      const kind = (c: Json) => c.creative_id ? 'existing creative' : c.__lang ? 'languages creative' : c.__media ? 'your ' + (c.__media.kind || 'file') : c.__ph ? 'placeholder (' + c.__ph + ')'
+      const kind = (c: Json) => c.creative_id ? 'existing creative' : c.__copyVid ? 'template video copied here' : c.__lang ? 'languages creative' : c.__media ? 'your ' + (c.__media.kind || 'file') : c.__ph ? 'placeholder (' + c.__ph + ')'
         : c.object_story_id ? 'post' : 'creative description';
       for (let k = 0; k < ad.cands.length && done < 0; k++) {
         try { await mk(ad.cands[k]); done = k; }
@@ -1029,7 +1054,17 @@ Deno.serve(async (req) => {
       let creativeId = '';
       if (cp.how === 'same') creativeId = String(ad.creative.id);
       else if (cp.how === 'none') throw new Error('its creative has neither a post nor a description to copy');
-      else creativeId = String((await graph(act + '/adcreatives', T.token, cp.params, 'POST')).id || '');
+      else {
+        const prm: Json = { ...cp.params };
+        if (!prm.contextual_multi_ads && (body?.overrides || {}).multi_ads !== true) prm.contextual_multi_ads = { enroll_status: 'OPT_OUT' };
+        try { creativeId = String((await graph(act + '/adcreatives', T.token, prm, 'POST')).id || ''); }
+        catch (e) {
+          if (!prm.contextual_multi_ads || !/contextual_multi_ads|enroll_status/i.test(String((e as Error).message))) throw e;
+          delete prm.contextual_multi_ads;
+          warns.push(String(ad.name || 'ad') + ': Facebook did not take “Multi-advertiser ads: off” — check that box in Ads Manager');
+          creativeId = String((await graph(act + '/adcreatives', T.token, prm, 'POST')).id || '');
+        }
+      }
       if (!creativeId) throw new Error('no creative id returned');
       await graph(act + '/ads', T.token, {
         name: ad.name, adset_id: setId, status: inner,

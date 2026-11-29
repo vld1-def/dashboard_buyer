@@ -381,4 +381,20 @@ ok('назва кампанії: {app} → KTID апки кабінета, {acc}
 ok('назви за шаблоном {app} {geo} {n}', ad.names[0] === 'Ch1cke N F0rtun E R0ad4 TJ 001' && ad.names[1] === 'Tower Crash TJ 002', ad.names);
 ok('запуск несе апку кабінета, її посилання й подію', ad.app === '888' && /com\.chick\.road/.test(ad.store || '') && ad.ev === 'COMPLETE_REGISTRATION' && ad.app3 === '555', ad);
 
+/* Платформи адсету в редакторі шаблону. */
+const pl = await page.evaluate(async () => {
+  window.__upd = [];
+  ltRows[0].spec.adsets[0].targeting = { geo_locations: { countries: ['KG'] }, instagram_positions: ['stream'] };
+  ltEdit(1);
+  const all = [...document.querySelectorAll('.lt-plat')[0].querySelectorAll('input')].filter(x => x.checked).length;
+  ltEdPlat(0, 'instagram', false); ltEdPlat(0, 'audience_network', false);
+  const t1 = JSON.parse(JSON.stringify(ltEd.spec.adsets[0].targeting));
+  ltEdPlat(0, 'instagram', true); ltEdPlat(0, 'audience_network', true);
+  const t2 = JSON.parse(JSON.stringify(ltEd.spec.adsets[0].targeting));
+  return { all, t1, t2 };
+});
+ok('платформи: за замовчуванням усі', pl.all === 6, pl);
+ok('зняв Instagram і Audience Network — лишились інші, позиції Instagram прибрано', pl.t1.publisher_platforms.join() === 'facebook,messenger,whatsapp,threads' && !pl.t1.instagram_positions, pl.t1);
+ok('усі назад — знову Advantage+ (без publisher_platforms)', !pl.t2.publisher_platforms, pl.t2);
+
 await done(browser, srv, errs);

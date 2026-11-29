@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 29.11 14:22">
+  <meta name="build" content="build 29.11 16:22">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9253,6 +9253,12 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
 .lt-ct input[type=checkbox] { accent-color: var(--accent); }
 .lt-card.is-wide { width: min(1240px, 100%); }
 .lt-pv > .lt-ct-bar, .lt-pv > .lt-ct-wrap { flex: 0 0 auto; }
+.lt-plat { display: flex; flex-direction: column; gap: 4px; flex: 1 1 100%; }
+.lt-plat > span { font: 900 9px Inter, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--text-muted); }
+.lt-plat > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.lt-plat-c { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: rgba(0,0,0,.2); font: 700 11.5px Inter, sans-serif; color: var(--text-main); cursor: pointer; }
+.lt-plat-c input { accent-color: var(--accent); }
+.lt-plat-c:has(input:not(:checked)) { color: var(--text-muted); opacity: .7; }
   </style>
   <link rel="stylesheet" href="tw.css?v=78b84dcb27">
 </head>
@@ -9513,7 +9519,7 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 14:22</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 16:22</div>
     </div>
   </aside>
 
@@ -45579,6 +45585,7 @@ function ltPaintEdit() {
           ${cbo ? '' : `<label><span>Budget/day ${ltEsc(cur)}</span><input class="lt-ed-in" inputmode="decimal" value="${ltMoney2(a.daily_budget)}" oninput="ltEdSet(${i},'budget',this.value)"></label>`}
           <label><span>Countries</span><input class="lt-ed-in" value="${ltEsc((g.countries || []).join(', '))}" oninput="ltEdSet(${i},'countries',this.value)"></label>
           <label><span>Age</span><span class="lt-ed-age"><input class="lt-ed-in" inputmode="numeric" value="${ltEsc(t.age_min || '')}" oninput="ltEdSet(${i},'age_min',this.value)" placeholder="18">–<input class="lt-ed-in" inputmode="numeric" value="${ltEsc(t.age_max || '')}" oninput="ltEdSet(${i},'age_max',this.value)" placeholder="65"></span></label>
+          ${ltPlatBox(i, t)}
           <span class="lt-ed-meta">${ltEsc(String(a.optimization_goal || '').toLowerCase().replace(/_/g, ' '))}${a.promoted_object && a.promoted_object.custom_event_type ? ' · ' + ltEsc(String(a.promoted_object.custom_event_type).toLowerCase()) : ''}${a.is_dynamic_creative ? ' · dynamic creative (off in copies)' : ''}</span>
         </div>
       </div></div>`;
@@ -45611,6 +45618,26 @@ window.ltEdToggle = function (k, on) { if (on) ltEd.off.delete(k); else ltEd.off
 window.ltEdCamp = function (v) {
   const n = Number(String(v).replace(',', '.'));
   ltEd.spec.campaign.daily_budget = n > 0 ? String(Math.round(n * 100)) : ltEd.spec.campaign.daily_budget;
+};
+/* ПЛАТФОРМИ АДСЕТУ — як «Platforms» в Ads Manager. targeting.
+   publisher_platforms; порожньо в шаблоні = Advantage+ (усі). Знята
+   платформа забирає й свої позиції (instagram_positions…), інакше
+   Facebook відмовить: позиція без платформи. Зняли всі — назад до «усіх». */
+const LT_PLATS = [['facebook', 'Facebook'], ['instagram', 'Instagram'], ['audience_network', 'Audience Network'], ['messenger', 'Messenger'], ['whatsapp', 'WhatsApp'], ['threads', 'Threads']];
+function ltPlatBox(i, t) {
+  const pp = Array.isArray(t.publisher_platforms) && t.publisher_platforms.length ? t.publisher_platforms : null;
+  return `<div class="lt-plat"><span>Platforms${pp ? '' : ' · all (Advantage+)'}</span><div>${LT_PLATS.map(([k, l]) =>
+    `<label class="lt-plat-c"><input type="checkbox" ${!pp || pp.includes(k) ? 'checked' : ''} onchange="ltEdPlat(${i}, '${k}', this.checked)">${l}</label>`).join('')}</div></div>`;
+}
+window.ltEdPlat = function (i, k, on) {
+  const a = ltEd.spec.adsets[i]; a.targeting = a.targeting || {};
+  const t = a.targeting;
+  let pp = Array.isArray(t.publisher_platforms) && t.publisher_platforms.length ? t.publisher_platforms.slice() : LT_PLATS.map(x => x[0]);
+  pp = on ? [...new Set([...pp, k])] : pp.filter(x => x !== k);
+  delete t[k + '_positions'];
+  if (!pp.length || pp.length === LT_PLATS.length) { delete t.publisher_platforms; LT_PLATS.forEach(([x]) => { if (!pp.length) delete t[x + '_positions']; }); }
+  else t.publisher_platforms = pp;
+  ltPaintEdit();
 };
 window.ltEdSet = function (i, k, v) {
   const a = ltEd.spec.adsets[i];
