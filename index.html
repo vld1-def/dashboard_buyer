@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 29.11 11:37">
+  <meta name="build" content="build 29.11 11:59">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9212,6 +9212,7 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
 .rb-pick-x { margin-left: 6px; color: var(--text-muted); font-size: 10px; }
 .rb-pick-x:hover { color: #f87171; }
 #rb-table.rb-shot tr.is-picked > td { background: transparent !important; box-shadow: none; }
+.lt-md-btn.lt-del:hover { color: #f87171; border-color: rgba(248,113,113,.45); }
   </style>
   <link rel="stylesheet" href="tw.css?v=78b84dcb27">
 </head>
@@ -9472,7 +9473,7 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 11:37</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 11:59</div>
     </div>
   </aside>
 
@@ -45154,6 +45155,7 @@ function ltAdCard(d, i, o) {
         <div class="lt-ed-line">
           <input class="lt-ed-in is-name" value="${ltEsc(d.name || '')}" oninput="ltW.ads[${i}].name=this.value" placeholder="Ad name">
           <button type="button" class="lt-md-btn" onclick="ltAdDup(${i})" title="Add a copy of this ad">Duplicate</button>
+          <button type="button" class="lt-md-btn lt-del" onclick="ltAdDel(${i})" title="Delete this ad from the template (switching off only skips it)">Delete</button>
         </div>
         <div class="lt-ed-fields">
           <span class="lt-ed-meta">template creative: ${ltEsc(ltCreativeKind(d.creative))}${sets.length > 1 ? ' · in “' + ltEsc((sets[si] || {}).name || '?') + '”' : ''}</span>
@@ -45169,6 +45171,27 @@ window.ltAdDup = function (i) {
   const d = JSON.parse(JSON.stringify(ltW.ads[i]));
   d.id = ltNewId(); d.name = String(d.name || 'Ad') + ' copy';
   ltW.ads.push(d);
+  ltRepaintW();
+};
+/* ВИДАЛИТИ, А НЕ ЛИШЕ ВИМКНУТИ. Галочка пропускає оголошення в цьому
+   запуску / при збереженні; Delete прибирає його зі знімка зовсім. У
+   редакторі шаблону зміна йде в базу з «Save» (як і решта правок), у
+   попередньому перегляді — лише для цього запуску. Вимкнені позначки
+   ('a'+індекс) після видалення зсуваються, щоб не перескочити на сусіда. */
+window.ltAdDel = async function (i) {
+  const d = (ltW && ltW.ads || [])[i]; if (!d) return;
+  if (!await ask({ title: 'Delete this ad?', danger: true, ok: 'Delete', body: '“' + (d.name || 'Ad') + '” is removed from this list. In the template editor it is gone after Save.' })) return;
+  ltW.ads.splice(i, 1);
+  const off = ltW === (ltEd && ltEd.spec) ? ltEd.off : (ltCur && ltCur.off);
+  if (off) {
+    const next = new Set();
+    off.forEach(k => {
+      if (k[0] !== 'a') { next.add(k); return; }
+      const n = Number(k.slice(1));
+      if (n < i) next.add(k); else if (n > i) next.add('a' + (n - 1));
+    });
+    off.clear(); next.forEach(k => off.add(k));
+  }
   ltRepaintW();
 };
 window.ltAdAdd = function (setIdx) {
