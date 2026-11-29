@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 29.11 02:00">
+  <meta name="build" content="build 29.11 02:05">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9203,6 +9203,15 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
 #rb-table.rb-shot tr::after { display: none; }
 .rb-dates input, .rb-search input { background: transparent !important; border: 0 !important; padding: 0 !important; box-shadow: none !important; border-radius: 0 !important; height: auto !important; }
 .rb-dates input { width: 118px; }
+/* Вибрані рядки (клік) — Total рахує лише їх. */
+#rb-table tr.rb-pickable { cursor: pointer; }
+#rb-table tr.is-picked > td { background: rgba(139,92,246,.14) !important; }
+#rb-table tr.is-picked > td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+#rb-table tr.is-picked::after { background: rgba(139,92,246,.14); }
+#rb-table tr.is-picked-total > td:first-child { color: #c4b5fd !important; white-space: nowrap !important; }
+.rb-pick-x { margin-left: 6px; color: var(--text-muted); font-size: 10px; }
+.rb-pick-x:hover { color: #f87171; }
+#rb-table.rb-shot tr.is-picked > td { background: transparent !important; box-shadow: none; }
   </style>
   <link rel="stylesheet" href="tw.css?v=78b84dcb27">
 </head>
@@ -9463,7 +9472,7 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 02:00</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 02:05</div>
     </div>
   </aside>
 
@@ -19518,7 +19527,7 @@ function rbToggleGroup(k){
   if(!rbGroups.length) rbGroups=['geo'];
   // якщо групуємо по днях/місяцях — за замовчуванням хронологічний порядок
   if(rbGroups[0]==='date'||rbGroups[0]==='month') rbSort={key:'__key',dir:1};
-  rbOpen.clear();
+  rbOpen.clear(); rbPicked.clear();
   rbRenderGroupChips(); rbRender();
 }
 function rbToggleTree(){
@@ -19720,6 +19729,22 @@ window.rbViewApply = function(i){
   rbSetMode(v.mode || 'list');
 };
 
+/* Вибір рядків для Total (лише в List без «Nested»: у дереві батьківський
+   рядок і так уже сума своїх, і вибір двох рівнів рахував би двічі). */
+let rbPicked = new Set(), rbPickN = 0;
+window.rbPick = function(tr){
+  const k = decodeURIComponent(tr.dataset.k || '');
+  rbPicked.has(k) ? rbPicked.delete(k) : rbPicked.add(k);
+  rbRender();
+};
+window.rbPickClear = function(ev){ if (ev) ev.stopPropagation(); rbPicked.clear(); rbRender(); };
+function rbPickPaint(){
+  const cell = document.querySelector('#rb-table .rb-total td:first-child');
+  if (!cell || !rbPickN) return;
+  cell.innerHTML = `Selected · ${rbPickN} <button type="button" class="rb-pick-x" onclick="rbPickClear(event)" title="Clear selection — Total for all rows">✕</button>`;
+  cell.closest('tr')?.classList.add('is-picked-total');
+}
+
 function rbSetMode(m){
   rbMode=m;
   ['list','day','month'].forEach(x=>{
@@ -19734,6 +19759,7 @@ function rbSortBy(k){
   rbRender();
 }
 function rbReset(){
+  rbPicked.clear();
   ['rb-from','rb-to','rb-q'].forEach(id=>document.getElementById(id).value='');
   RB_FILTERS.forEach(f=>rbSel[f.k].clear());
   rbmsRenderAll();
@@ -19865,7 +19891,12 @@ function rbRender(){
       const sc=RB_COLS.find(c=>c.key===rbSort.key)||RB_COLS[0];
       rows.sort((x,y)=>(rbValOf(y.a,sc)-rbValOf(x.a,sc))*(rbSort.dir<0?1:-1));
     }
-    const total=rbAgg(data);
+    /* ВИБРАНІ РЯДКИ → TOTAL. «якщо клікати на рядки, то тотал буде
+       мінятись»: клік по рядку вмикає / вимикає його; поки щось вибрано,
+       Total рахує лише вибране (див. rbPickPaint). */
+    const picked=rows.filter(r=>rbPicked.has(r.k));
+    const total=rbAgg(picked.length ? picked.flatMap(r=>map[r.k]) : data);
+    rbPickN=picked.length;
     // кожній даті у вибірці — свій індекс кольору, за хронологією
     rbDateIdx = {};
     [...new Set(rows.map(r => (String(r.k).match(/\d{4}-\d{2}-\d{2}/) || [])[0]).filter(Boolean))]
@@ -19882,7 +19913,7 @@ function rbRender(){
         // 5-го — інший, і око чіпляється за дату при будь-якому сортуванні.
         const dm=String(r.k).match(/\d{4}-\d{2}-\d{2}/);
         const band=dm ? RB_DATE_TINTS[(rbDateIdx[dm[0]]||0) % RB_DATE_TINTS.length] : (i%2?'bg-white/[0.02]':'');
-        return `<tr class="hover:bg-white/[0.07] transition ${band}">
+        return `<tr class="hover:bg-white/[0.07] transition ${band} rb-pickable${rbPicked.has(r.k)?' is-picked':''}" data-k="${encodeURIComponent(r.k)}" onclick="rbPick(this)">
         <td class="p-3 text-xs font-bold text-white border-b border-white/5" title="${apEsc(String(r.k))}">${r.k}</td>
         ${cols.map(c=>{
           const v=rbValOf(r.a,c);
@@ -19896,6 +19927,7 @@ function rbRender(){
         <td class="p-3 text-[10px] font-black uppercase text-cyan-400 border-t-2 border-cyan-500/30">Total</td>
         ${cols.map(c=>`<td class="p-3 text-xs font-black text-right text-white border-t-2 border-cyan-500/30">${c.fmt(rbValOf(total,c))}</td>`).join('')}
       </tr></tfoot>`;
+    rbPickPaint();
     return;
   }
 
