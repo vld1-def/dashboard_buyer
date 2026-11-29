@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 29.11 01:46">
+  <meta name="build" content="build 29.11 01:56">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9141,8 +9141,63 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
 .sk-crtabs { margin-top: 18px; gap: 18px; }
 .sk-chart { height: 260px; border-radius: 16px; width: 100%; }
 @media (max-width: 1023px) { .sk-crcard { display: none; } .sk-crm { grid-template-columns: repeat(2, 1fr); } }
+
+/* ═══ REPORT BUILDER: ХЕДЕР У ТРИ ЯРУСИ ═══ */
+.rb-head { padding: 16px 20px 12px; border-bottom: 1px solid var(--border); background: rgba(255,255,255,.015); display: flex; flex-direction: column; gap: 10px; }
+.rb-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rb-row.hidden { display: none; }
+.rb-sp { flex: 1 1 auto; }
+.rb-title { font: 800 17px Inter, sans-serif; color: var(--text-main); letter-spacing: -.01em; margin-right: 6px; }
+.rb-lbl { font: 900 9px Inter, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--text-muted); margin-right: 2px; }
+.rb-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 10px; background: var(--btn-bg, #15151c); border: 1px solid var(--btn-bd, #26262f); color: var(--btn-fg, #c9c9d4); font: 800 10px Inter, sans-serif; letter-spacing: .08em; text-transform: uppercase; transition: .15s; white-space: nowrap; }
+.rb-btn svg { width: 13px; height: 13px; flex: 0 0 auto; }
+.rb-btn:hover { border-color: rgba(139,92,246,.55); color: #fff; }
+.rb-btn.is-on { border-color: rgba(139,92,246,.55); color: #fff; background: rgba(139,92,246,.12); }
+.rb-flt-n { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font: 800 9px/16px Inter, sans-serif; text-align: center; letter-spacing: 0; }
+.rb-flt-n:empty { display: none; }
+.rb-seg { display: inline-flex; height: 32px; padding: 3px; border-radius: 10px; background: var(--btn-bg, #15151c); border: 1px solid var(--btn-bd, #26262f); }
+.rb-seg button { padding: 0 11px; border-radius: 7px; font: 800 10px Inter, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); transition: .15s; }
+.rb-seg button:hover { color: #fff; }
+.rb-seg button.is-on { background: var(--accent); color: #fff; }
+.rb-metric { height: 32px; border-radius: 10px; background: var(--btn-bg, #15151c); border: 1px solid rgba(139,92,246,.4); color: #c4b5fd; font: 800 10px Inter, sans-serif; text-transform: uppercase; padding: 0 8px; outline: none; }
+.rb-groups { display: flex; flex-wrap: wrap; gap: 5px; }
+.rb-chip { height: 28px; padding: 0 10px; border-radius: 8px; background: transparent; border: 1px solid var(--btn-bd, #26262f); color: var(--text-muted); font: 800 10px Inter, sans-serif; letter-spacing: .06em; text-transform: uppercase; transition: .15s; display: inline-flex; align-items: center; gap: 5px; }
+.rb-chip:hover { color: #fff; border-color: rgba(255,255,255,.2); }
+.rb-chip.is-on { background: rgba(139,92,246,.16); border-color: rgba(139,92,246,.6); color: #fff; }
+.rb-chip i { font-style: normal; display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 9px; }
+.rb-tree { display: flex; gap: 5px; padding-left: 8px; margin-left: 2px; border-left: 1px solid var(--border); }
+.rb-tree button { height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--btn-bd, #26262f); color: var(--text-muted); font: 800 10px Inter, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.rb-tree button:hover { color: #fff; }
+.rb-tree button.is-on { background: rgba(139,92,246,.16); border-color: rgba(139,92,246,.6); color: #fff; }
+.rb-dates { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 10px; background: var(--btn-bg, #15151c); border: 1px solid var(--btn-bd, #26262f); font: 700 11px Inter, sans-serif; }
+.rb-dates input { background: transparent; border: 0; outline: none; color: var(--text-main); font: inherit; width: 108px; color-scheme: dark; }
+.rb-dates span { color: var(--text-muted); }
+.rb-search { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 10px; background: var(--btn-bg, #15151c); border: 1px solid var(--btn-bd, #26262f); }
+.rb-search:focus-within { border-color: rgba(139,92,246,.55); }
+.rb-search svg { width: 13px; height: 13px; color: var(--text-muted); }
+.rb-search input { background: transparent; border: 0; outline: none; color: var(--text-main); font: 700 11px Inter, sans-serif; width: 120px; }
+.rb-reset { font: 800 9px Inter, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--text-muted); padding: 0 4px; }
+.rb-reset:hover { color: #fff; }
+.rb-row3 { padding-top: 10px; border-top: 1px dashed var(--border); }
+/* Збережені звіти */
+.rb-views { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.rb-view { display: inline-flex; align-items: center; height: 28px; border-radius: 8px; border: 1px solid var(--btn-bd, #26262f); background: var(--btn-bg, #15151c); overflow: hidden; }
+.rb-view button { padding: 0 6px 0 10px; height: 100%; font: 700 11px Inter, sans-serif; color: var(--btn-fg, #c9c9d4); }
+.rb-view b { width: 0; overflow: hidden; color: var(--text-muted); cursor: pointer; font-size: 13px; text-align: center; transition: width .15s; }
+.rb-view:hover b { width: 20px; }
+.rb-view b:hover { color: #f87171; }
+.rb-view:hover { border-color: rgba(255,255,255,.2); }
+.rb-view.is-on { border-color: rgba(139,92,246,.6); background: rgba(139,92,246,.14); }
+.rb-view.is-on button { color: #fff; }
+.rb-view-add { height: 28px; padding: 0 10px; border-radius: 8px; border: 1px dashed rgba(139,92,246,.45); color: #c4b5fd; font: 800 10px Inter, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.rb-view-add:hover { background: rgba(139,92,246,.12); color: #fff; }
+/* Таблиця — на всю ширину блока (у PNG — лише дані, .rb-shot) */
+#rb-table { width: 100%; }
+#rb-table.rb-shot { width: auto; }
+.rb-dates input, .rb-search input { background: transparent !important; border: 0 !important; padding: 0 !important; box-shadow: none !important; border-radius: 0 !important; height: auto !important; }
+.rb-dates input { width: 118px; }
   </style>
-  <link rel="stylesheet" href="tw.css?v=b91342b667">
+  <link rel="stylesheet" href="tw.css?v=78b84dcb27">
 </head>
 <body class="font-sans antialiased text-dynamic">
   <script>
@@ -9401,7 +9456,7 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 01:46</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 01:56</div>
     </div>
   </aside>
 
@@ -10220,58 +10275,64 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
       </div>
       
 <div id="report-builder-section" class="card rounded-3xl overflow-hidden shadow-2xl border border-white/5 mt-8">
-  <div class="p-5 border-b border-white/5 bg-white/[0.02]">
-    <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
-      <div>
-        <h2 class="font-black text-xl uppercase tracking-tighter text-cyan-400 italic">Report Builder</h2>
-        <p class="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Grouping · filters · columns</p>
+  <div class="rb-head">
+    <!-- ХЕДЕР У ТРИ ЯРУСИ, КОЖЕН ПРО СВОЄ: «нормально хедер переробити».
+         1 — назва, збережені звіти, вигляд і вивантаження;
+         2 — групування й період із пошуком;
+         3 — фільтри (згортаються; вибрані видно лічильником на кнопці).
+         id елементів ті самі — логіка звіту не мінялась. -->
+    <div class="rb-row rb-row1">
+      <h2 class="rb-title">Report Builder</h2>
+      <!-- Збережені звіти: клік — застосувати; + Save — зберегти поточний. -->
+      <div id="rb-views" class="rb-views"></div>
+      <div class="rb-sp"></div>
+      <div class="rb-seg">
+        <button id="rb-mode-list" onclick="rbSetMode('list')">List</button>
+        <button id="rb-mode-day" onclick="rbSetMode('day')">By day</button>
+        <button id="rb-mode-month" onclick="rbSetMode('month')">By month</button>
       </div>
-      <div class="flex gap-2 flex-wrap">
-        <!-- Режим -->
-        <div class="flex bg-black/20 p-1 rounded-xl border border-white/5">
-          <button id="rb-mode-list" onclick="rbSetMode('list')" class="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase transition bg-cyan-600 text-white">List</button>
-          <button id="rb-mode-day" onclick="rbSetMode('day')" class="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase transition text-slate-400 hover:text-white">By day</button>
-          <button id="rb-mode-month" onclick="rbSetMode('month')" class="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase transition text-slate-400 hover:text-white">By month</button>
-        </div>
-        <!-- Bars -->
-        <div class="relative">
-          <button onclick="rbToggleColsMenu(event)"
-            class="px-3 py-2 rounded-xl text-[10px] font-black uppercase bg-black/20 border border-white/5 text-slate-300 hover:text-white transition">☰ Columns</button>
-          <div id="rb-cols-menu" class="hidden absolute right-0 mt-2 w-48 card rounded-2xl shadow-2xl z-[90] p-2 border border-white/10" onclick="event.stopPropagation()"></div>
-        </div>
-        <button onclick="rbShot(this)" title="Save the table as PNG — exactly the rows and columns shown now"
-          class="px-3 py-2 rounded-xl text-[10px] font-black uppercase bg-black/20 border border-white/5 text-slate-300 hover:text-cyan-400 hover:border-cyan-500/40 transition">PNG</button>
-        <button onclick="rbExportCSV()" class="px-3 py-2 rounded-xl text-[10px] font-black uppercase bg-black/20 border border-white/5 text-slate-300 hover:text-white transition">⇩ CSV</button>
-      </div>
-    </div>
-
-    <!-- Групування -->
-    <div class="flex flex-wrap items-center gap-2 mb-3">
-      <span class="text-[9px] font-black uppercase tracking-widest text-slate-500 mr-1">Group by:</span>
-      <div id="rb-groups" class="flex flex-wrap gap-1.5"></div>
-      <div id="rb-tree-box" class="flex items-center gap-1.5 ml-1 pl-2 border-l border-white/10">
-        <button id="rb-tree-btn" onclick="rbToggleTree()"
-          title="Nested: the first dimension is the parent row, the rest expand inside it. Off — one flat list, as before."
-          class="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase transition border">Nested</button>
-        <button id="rb-tree-all" onclick="rbExpandAll()"
-          class="hidden px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase transition bg-black/20 border border-white/5 text-slate-400 hover:text-white">Expand</button>
-      </div>
-    </div>
-
-    <!-- Фільтри -->
-    <div class="flex flex-wrap items-center gap-2">
-      <div class="flex items-center gap-1.5 bg-black/20 px-2 py-1 rounded-xl border border-white/5 text-[10px] font-bold">
-        <input type="date" id="rb-from" onchange="rbRender()" class="bg-transparent outline-none text-white">
-        <span class="opacity-30">→</span>
-        <input type="date" id="rb-to" onchange="rbRender()" class="bg-transparent outline-none text-white">
-      </div>
-      <div id="rb-filters" class="flex flex-wrap items-center gap-2"></div>
-      <input id="rb-q" oninput="rbRender()" placeholder="Search…" class="bg-black/20 border border-white/5 rounded-xl px-3 py-2 text-[10px] font-bold text-white outline-none w-28 focus:border-cyan-500">
-      <select id="rb-metric" onchange="rbRender()" class="hidden bg-black/20 border border-cyan-500/30 rounded-xl px-2 py-2 text-[10px] font-black uppercase text-cyan-300 outline-none cursor-pointer">
+      <select id="rb-metric" onchange="rbRender()" class="rb-metric hidden">
         <option value="spend">Spend</option><option value="installs">Installs</option>
         <option value="regs">Regs</option><option value="deposits">Deps</option>
       </select>
-      <button onclick="rbReset()" class="text-[9px] font-bold text-slate-500 hover:text-white uppercase tracking-widest ml-1">Reset</button>
+      <div class="relative">
+        <button onclick="rbToggleColsMenu(event)" class="rb-btn" title="Columns">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>Columns</button>
+        <div id="rb-cols-menu" class="hidden absolute right-0 mt-2 w-48 card rounded-2xl shadow-2xl z-[90] p-2 border border-white/10" onclick="event.stopPropagation()"></div>
+      </div>
+      <button onclick="rbShot(this)" class="rb-btn" title="Save the table as PNG — exactly the rows and columns shown now">PNG</button>
+      <button onclick="rbExportCSV()" class="rb-btn" title="Download CSV">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>CSV</button>
+    </div>
+
+    <div class="rb-row rb-row2">
+      <span class="rb-lbl">Group</span>
+      <div id="rb-groups" class="rb-groups"></div>
+      <div id="rb-tree-box" class="rb-tree">
+        <button id="rb-tree-btn" onclick="rbToggleTree()"
+          title="Nested: the first dimension is the parent row, the rest expand inside it. Off — one flat list, as before.">Nested</button>
+        <button id="rb-tree-all" onclick="rbExpandAll()" class="hidden">Expand</button>
+      </div>
+    </div>
+
+    <div class="rb-row rb-row2b">
+      <span class="rb-lbl">Period</span>
+      <div class="rb-dates">
+        <input type="date" id="rb-from" onchange="rbRender()">
+        <span>→</span>
+        <input type="date" id="rb-to" onchange="rbRender()">
+      </div>
+      <div class="rb-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+        <input id="rb-q" oninput="rbRender()" placeholder="Search…">
+      </div>
+      <button id="rb-flt-btn" onclick="rbFltToggle()" class="rb-btn" title="Filters">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2.2 3h11.6L9.4 8.4v4.2l-2.8 1.4V8.4z"/></svg>Filters<b id="rb-flt-n" class="rb-flt-n"></b></button>
+      <button onclick="rbReset()" class="rb-reset" title="Clear dates, search and filters">Reset</button>
+    </div>
+
+    <div id="rb-flt-row" class="rb-row rb-row3">
+      <div id="rb-filters" class="flex flex-wrap items-center gap-2"></div>
     </div>
   </div>
 
@@ -19259,6 +19320,7 @@ function rbmsTitle(f){
 function rbmsRenderAll(){
   const box=document.getElementById('rb-filters');
   if(!box) return;
+  rbFltCount();
   const open=new Set([...box.querySelectorAll('.rbms')].filter(e=>!e.querySelector('.rbms-pop').classList.contains('hidden')).map(e=>e.dataset.k));
   box.innerHTML = rbVisFilters().map(f=>`
     <div class="rbms ${rbSel[f.k].size?'on':''}" data-k="${f.k}">
@@ -19361,6 +19423,9 @@ function rbInitOnce(){
   rbInited = true;
   rbRenderGroupChips(); rbRenderColsMenu();
   rbmsRenderAll();
+  rbSetMode(rbMode);
+  rbFltPaint();
+  rbViewsLoad();
   document.addEventListener('click', ()=>{
     document.getElementById('rb-cols-menu')?.classList.add('hidden');
     rbmsCloseAll();
@@ -19425,14 +19490,12 @@ function rbRenderGroupChips(){
   document.getElementById('rb-groups').innerHTML = rbVisDims().map(d=>{
     const idx=rbGroups.indexOf(d.key);
     const on=idx>=0;
-    return `<button onclick="rbToggleGroup('${d.key}')" class="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase transition border
-      ${on?'bg-cyan-600 text-white border-cyan-400 shadow':'bg-black/20 text-slate-400 border-white/5 hover:text-white'}">
-      ${on?`<span class="opacity-70 mr-1">${idx+1}.</span>`:''}${d.label}</button>`;
+    return `<button onclick="rbToggleGroup('${d.key}')" class="rb-chip${on?' is-on':''}">
+      ${on?`<i>${idx+1}</i>`:''}${d.label}</button>`;
   }).join('');
   const b=document.getElementById('rb-tree-btn');
   if(b){
-    b.className='px-3 py-1.5 rounded-lg text-[10px] font-black uppercase transition border '+
-      (rbTree?'bg-violet-600 text-white border-violet-400 shadow':'bg-black/20 text-slate-400 border-white/5 hover:text-white');
+    b.className='rb-chip rb-tree-b'+(rbTree?' is-on':'');
     b.textContent = rbTree ? '⌄ Nested' : 'Nested';
   }
   // Розкривати нічого, якщо вимір один або режим плоский
@@ -19554,13 +19617,107 @@ function rbSetFilterShown(k, on){
    тож малюємо їх одразу після завантаження сторінки. Далі вони
    перемальовуються самі — з кожного перемикача. */
 document.addEventListener('DOMContentLoaded', rbRenderHideSettings);
+/* ═══ ФІЛЬТРИ ЗГОРТАЮТЬСЯ ═══
+   Десять списків займали окремий ряд завжди. Тепер вони під кнопкою
+   «Filters»; скільки вибрано — видно числом на кнопці, і ряд сам
+   розгорнутий, поки якийсь фільтр діє. Стан — у браузері. */
+let rbFltOpen = (() => { try { return localStorage.getItem('rb_flt_open') === '1'; } catch (e) { return false; } })();
+function rbFltActive(){ return RB_FILTERS.filter(f => rbSel[f.k] && rbSel[f.k].size).length; }
+function rbFltCount(){
+  const n = rbFltActive(), el = document.getElementById('rb-flt-n');
+  if (el) el.textContent = n ? String(n) : '';
+  document.getElementById('rb-flt-btn')?.classList.toggle('is-on', !!n || rbFltOpen);
+}
+function rbFltPaint(){
+  const row = document.getElementById('rb-flt-row');
+  if (row) row.classList.toggle('hidden', !(rbFltOpen || rbFltActive()));
+  rbFltCount();
+}
+window.rbFltToggle = function(){
+  const row = document.getElementById('rb-flt-row');
+  rbFltOpen = row ? row.classList.contains('hidden') : !rbFltOpen;
+  try { localStorage.setItem('rb_flt_open', rbFltOpen ? '1' : '0'); } catch (e) {}
+  if (row) row.classList.toggle('hidden', !rbFltOpen);
+  rbFltCount();
+};
+
+/* ═══ ЗБЕРЕЖЕНІ ЗВІТИ ═══
+   «збережені звіти цікаве». Один клік — і звіт стає таким, як збережено:
+   групування (і «Nested»), вигляд List / By day / By month з метрикою,
+   стовпчики, сортування, фільтри й пошук. Period НЕ зберігаємо: звіт
+   «KG по креативах» потрібен і цього тижня, і наступного — дати беруться
+   поточні. Лежить у team_settings ('rb_views'), свій у кожного. */
+let rbViews = [], rbViewOn = '';
+async function rbViewsLoad(){
+  try {
+    const raw = await getTeamSetting('rb_views');
+    const v = typeof raw === 'string' ? JSON.parse(raw || '[]') : (raw || []);
+    rbViews = Array.isArray(v) ? v : [];
+  } catch (e) { rbViews = []; }
+  rbViewsPaint();
+}
+async function rbViewsSave(){
+  try { await setTeamSetting('rb_views', JSON.stringify(rbViews)); }
+  catch (e) { if (typeof toast === 'function') toast('Not saved: ' + (e.message || e), 'error'); }
+}
+function rbViewNow(){
+  const sel = {};
+  RB_FILTERS.forEach(f => { if (rbSel[f.k] && rbSel[f.k].size) sel[f.k] = [...rbSel[f.k]]; });
+  return { groups: rbGroups.slice(), tree: !!rbTree, mode: rbMode,
+           metric: document.getElementById('rb-metric')?.value || 'spend',
+           cols: rbVisibleCols.slice(), sort: { ...rbSort }, sel,
+           q: document.getElementById('rb-q')?.value || '' };
+}
+const rbViewKey = v => JSON.stringify([v.groups, v.tree, v.mode, v.mode === 'list' ? '' : v.metric, v.cols, v.sel, v.q]);
+function rbViewsPaint(){
+  const box = document.getElementById('rb-views');
+  if (!box) return;
+  const cur = rbViewKey(rbViewNow());
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  box.innerHTML = rbViews.map((v, i) => {
+    const on = rbViewKey(v) === cur;
+    return `<span class="rb-view${on ? ' is-on' : ''}"><button onclick="rbViewApply(${i})" title="Apply this report">${esc(v.name)}</button><b onclick="rbViewDrop(${i})" title="Delete">×</b></span>`;
+  }).join('') + `<button class="rb-view-add" onclick="rbViewAdd()" title="Save the current grouping, view, columns and filters as a report">+ Save report</button>`;
+}
+window.rbViewAdd = async function(){
+  const v = await ask({ title: 'Save report', ok: 'Save', body: 'Grouping, view, columns, sorting, filters and search are saved. Dates are not — the report always opens for the current period.',
+    fields: [{ key: 'name', label: 'Name', need: true, full: true, placeholder: 'KG by creatives' }] });
+  if (!v || !String(v.name || '').trim()) return;
+  const name = String(v.name).trim().slice(0, 40);
+  const rec = { name, ...rbViewNow() };
+  const i = rbViews.findIndex(x => x.name.toLowerCase() === name.toLowerCase());
+  if (i >= 0) rbViews[i] = rec; else rbViews.push(rec);
+  await rbViewsSave();
+  rbViewsPaint();
+};
+window.rbViewDrop = async function(i){
+  const v = rbViews[i]; if (!v) return;
+  if (!await ask({ title: 'Delete report?', danger: true, ok: 'Delete', body: '“' + v.name + '”' })) return;
+  rbViews.splice(i, 1);
+  await rbViewsSave();
+  rbViewsPaint();
+};
+window.rbViewApply = function(i){
+  const v = rbViews[i]; if (!v) return;
+  const dims = new Set(rbVisDims().map(d => d.key));
+  rbGroups = (v.groups || []).filter(k => dims.has(k));
+  if (!rbGroups.length) rbGroups = [rbVisDims()[0].key];
+  rbTree = !!v.tree; try { localStorage.setItem('rb_tree', rbTree ? '1' : '0'); } catch (e) {}
+  if (Array.isArray(v.cols) && v.cols.length) { rbVisibleCols = v.cols.slice(); try { localStorage.setItem('rb_cols', JSON.stringify(rbVisibleCols)); } catch (e) {} }
+  if (v.sort && v.sort.key) rbSort = { key: v.sort.key, dir: v.sort.dir === 1 ? 1 : -1 };
+  RB_FILTERS.forEach(f => { rbSel[f.k].clear(); (v.sel && v.sel[f.k] || []).forEach(x => rbSel[f.k].add(x)); });
+  const q = document.getElementById('rb-q'); if (q) q.value = v.q || '';
+  const m = document.getElementById('rb-metric'); if (m && v.metric) m.value = v.metric;
+  rbOpen.clear();
+  rbRenderGroupChips(); rbRenderColsMenu(); rbmsRenderAll(); rbFltPaint();
+  rbSetMode(v.mode || 'list');
+};
+
 function rbSetMode(m){
   rbMode=m;
   ['list','day','month'].forEach(x=>{
     const b=document.getElementById('rb-mode-'+x);
-    b.className = x===m
-      ? 'px-3 py-1.5 rounded-lg text-[10px] font-black uppercase transition bg-cyan-600 text-white'
-      : 'px-3 py-1.5 rounded-lg text-[10px] font-black uppercase transition text-slate-400 hover:text-white';
+    if(b) b.classList.toggle('is-on', x===m);
   });
   document.getElementById('rb-metric').classList.toggle('hidden', m==='list');
   rbRender();
@@ -19619,6 +19776,8 @@ const RB_DATE_TINTS = ['', 'bg-cyan-500/[0.07]', 'bg-violet-500/[0.07]', 'bg-amb
                        'bg-emerald-500/[0.06]', 'bg-rose-500/[0.06]'];
 let rbDateIdx = {};
 function rbRender(){
+  if (typeof rbViewsPaint === 'function') setTimeout(rbViewsPaint, 0);
+  if (typeof rbFltCount === 'function') rbFltCount();
   rbInitOnce();
 
   const tbl=document.getElementById('rb-table'); if(!tbl) return;
@@ -28738,7 +28897,11 @@ function rbShot(btn) {
   const period = (from || to) ? `${from || '...'}_${to || '...'}` : new Date().toISOString().slice(0, 10);
   // Знімаємо саму таблицю, а не її обгортку: обгортка на всю ширину картки,
   // і при кількох увімкнених стовпцях половина кадру виходила порожньою.
-  return shotNode(document.getElementById('rb-table'), `report_${period}.png`, btn);
+  /* На екрані таблиця тягнеться на всю ширину блока; у PNG — лише дані,
+     як і було: на time знімка вертаємо їй власну ширину. */
+  const t = document.getElementById('rb-table');
+  t?.classList.add('rb-shot');
+  return Promise.resolve(shotNode(t, `report_${period}.png`, btn)).finally(() => t?.classList.remove('rb-shot'));
 }
 
 function dcRenderWarn(unlinked) {
