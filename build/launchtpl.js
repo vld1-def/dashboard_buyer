@@ -384,12 +384,19 @@ function ltLaunchSpec() {
    вибираємо». Списки — те, що Facebook віддав для ЦЬОГО кабінета;
    не віддав — пишемо чому, а не мовчимо. Подія — з шаблону, можна змінити. */
 const LT_EVENTS = ['PURCHASE', 'COMPLETE_REGISTRATION', 'ADD_PAYMENT_INFO', 'INITIATED_CHECKOUT', 'LEAD', 'START_TRIAL', 'SUBSCRIBE', 'ACHIEVEMENT_UNLOCKED', 'LEVEL_ACHIEVED', 'CONTENT_VIEW', 'OTHER'];
+/* Піксель потрібен, коли він є в адсетах АБО {pixel} стоїть в URL-параметрах
+   (апочний шаблон: у адсеті пікселя нема, а в посиланні треба). */
+function ltNeedPx() {
+  const sp = ltCur.spec || {};
+  return (sp.adsets || []).some(a => a.promoted_object && a.promoted_object.pixel_id)
+    || /\{pixel\}/i.test(JSON.stringify((sp.ads || []).map(d => [d.url_tags, (d.creative || {}).url_tags])));
+}
 function ltPvAdsetRow(id) {
   const apps = (ltCur.appsOf || {})[id] || [], pixels = (ltCur.pixelsOf || {})[id] || [];
   const ev = (ltCur.eventFor || {})[id] || '';
   const err = (ltCur.appsErr || {})[id] || '';
   const dis = ltBusy ? 'disabled' : '';
-  const hasPx = (ltCur.spec.adsets || []).some(a => a.promoted_object && a.promoted_object.pixel_id);
+  const hasPx = ltNeedPx();
   if (!ltCur.hasApp && !hasPx && !ev) return '';
   const sel = (arr, cur, set) => `<select class="lt-ed-in" onchange="${set}['${id}']=this.value" ${dis}>${arr.map(o =>
     `<option value="${ltEsc(o.id)}"${cur === o.id ? ' selected' : ''}>${ltEsc(o.name)}</option>`).join('')}</select>`;
@@ -541,7 +548,7 @@ function ltCabTable(ids) {
       : `<em class="lt-ct-em" title="${ltEsc((ltCur.pagesErr || {})[id] || '')}">template’s page</em>`;
   };
   const selN = ids.filter(id => ltCur.sel.has(id)).length;
-  const hasPx = (ltCur.spec.adsets || []).some(a => a.promoted_object && a.promoted_object.pixel_id);
+  const hasPx = ltNeedPx();
   const head = `<div class="lt-ct-bar">
       ${selN ? `<b>${selN} selected</b><span class="lt-ct-mu">set for selected:</span>
         ${ltCur.hasApp ? `<select class="lt-ed-in lt-ct-g" onchange="ltCabGroup('app', this.value); this.value=''" ${dis}><option value="">App…</option>${ltCabAppUnion(ids).map(a => `<option value="${ltEsc(a.id)}">${ltEsc(a.name)}</option>`).join('')}</select>` : ''}

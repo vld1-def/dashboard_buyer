@@ -61,7 +61,7 @@ const CORS = {
 };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-const FN_VERSION = '2026-11-29.10';
+const FN_VERSION = '2026-11-29.11';
 const DEADLINE_MS = 120_000;
 const MAX_ADSETS = 20;
 const MAX_ADS = 60;
@@ -289,6 +289,19 @@ async function preflight(spec: Json, T: { token: string; currency: string; statu
   }
   // Пікселі
   const pixels = [...new Set(adsets.map(a => String(a.promoted_object?.pixel_id || '')).filter(Boolean))];
+  /* {pixel} в URL-параметрах апочного шаблону: «ще тут макроса треба акк і
+     піксель». В адсеті апки пікселя нема, тож беремо список пікселів
+     кабінета й підставляємо вибраний (або перший). */
+  const pxMacro = /\{pixel\}/i.test(JSON.stringify((spec.ads || []).map((d: Json) => [d.url_tags, d.creative?.url_tags])));
+  if (!pixels.length && pxMacro) {
+    const own = await listIds('/act_' + tgt + '/adspixels', T.token);
+    if (own) {
+      fix.pixels = [...own.entries()].map(([id, name]) => ({ id, name }));
+      fix.pixel = own.has(wantPixel) ? wantPixel : (fix.pixels[0]?.id || '');
+      checks.push(fix.pixel ? { level: 'ok', text: '{pixel} in URL parameters → ' + (own.get(fix.pixel) || fix.pixel) }
+        : { level: 'warn', text: 'URL parameters use {pixel}, but this cabinet has no pixel — it stays empty' });
+    } else checks.push({ level: 'unknown', text: 'URL parameters use {pixel}: could not read this cabinet’s pixels' });
+  }
   if (pixels.length) {
     const own = await listIds('/act_' + tgt + '/adspixels', T.token);
     if (own) fix.pixels = [...own.entries()].map(([id, name]) => ({ id, name }));
@@ -901,7 +914,7 @@ Deno.serve(async (req) => {
   const anyPixel = [...pixelOfSet.values()].find(Boolean) || '';
   const fillTags = (s: string, setKey: string) => s
     .replace(/\{acc\}/gi, tgt)
-    .replace(/\{pixel\}/gi, pixelOfSet.get(setKey) || anyPixel);
+    .replace(/\{pixel\}/gi, pixelOfSet.get(setKey) || anyPixel || String(body?.pixel_id || '').trim());
   const igOff = new Set<string>();
   for (const a of adsets.slice(0, MAX_ADSETS)) {
     if (Date.now() > deadline) { timedOut = true; break; }
