@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 29.11 13:45">
+  <meta name="build" content="build 29.11 13:47">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9489,7 +9489,7 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 13:45</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 13:47</div>
     </div>
   </aside>
 
@@ -44947,6 +44947,7 @@ function ltPvAppBox(id) {
     ${((ltCur.appsOf || {})[id] || []).length ? `<select class="lt-ed-in lt-pv-app-sel" onchange="ltAppFromList('${id}', this.value)" ${dis}>
         <option value="">Available to this cabinet (${ltCur.appsOf[id].length})…</option>${ltCur.appsOf[id].map(a =>
         `<option value="${ltEsc(a.id)}"${ltCur.appFor[id] === a.id && picked ? ' selected' : ''}>${ltEsc(a.name)}</option>`).join('')}</select>`
+      : (ltCur.appsAuto || {})[id] === 'busy' ? '<em>looking for apps this cabinet can use…</em>'
       : `<em title="${ltEsc((ltCur.appsErr || {})[id] || '')}">${(ltCur.appsErr || {})[id] ? 'no app list — Facebook: ' + ltEsc(String(ltCur.appsErr[id]).slice(0, 90)) : 'Facebook lists no app for this cabinet — search below'}</em>`}
     <input class="lt-ed-in lt-pv-app-q" placeholder="Google Play name, package or link — or the Facebook App ID" value="${ltEsc(ltCur.appQ[id] || '')}"
       oninput="ltCur.appQ['${id}']=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();ltAppSearch('${id}')}" ${dis}>
@@ -44958,6 +44959,32 @@ function ltPvAppBox(id) {
   </div>`;
 }
 /* Вибір зі списку доступних кабінету апок (з перевірки). */
+/* Запасний автоматичний список: packages прілок з вікна Apps → у
+   Facebook лише серед апок з доступом для кабінета. Раз на кабінет. */
+let ltPkgs = null;
+async function ltAppsAuto(ids) {
+  if (!ltCur.hasApp) return;
+  const need = ids.filter(id => !((ltCur.appsOf || {})[id] || []).length && !(ltCur.appsAuto || {})[id]);
+  if (!need.length) return;
+  if (!ltPkgs) {
+    try {
+      const { data } = await sb.from('funnels_mapping').select('app_id,status,app_gone_since').eq('is_app', true);
+      ltPkgs = [...new Set((data || []).filter(f => f.app_id && /\./.test(f.app_id) && f.status !== 'ban' && !f.app_gone_since).map(f => String(f.app_id)))];
+    } catch (e) { ltPkgs = []; }
+  }
+  if (!ltPkgs.length) return;
+  ltCur.appsAuto = ltCur.appsAuto || {};
+  await Promise.all(need.map(async id => {
+    ltCur.appsAuto[id] = 'busy';
+    try {
+      const r = await ltFn({ spec: ltLaunchSpec(), target_account: id, app_avail: ltPkgs });
+      const list = r.ok ? (r.j.apps || []) : [];
+      ltCur.appsOf = ltCur.appsOf || {};
+      ltCur.appsOf[id] = (ltCur.appsOf[id] || []).concat(list.filter(a => !(ltCur.appsOf[id] || []).some(b => b.id === a.id)));
+      ltCur.appsAuto[id] = 'done';
+    } catch (e) { ltCur.appsAuto[id] = 'done'; }
+  }));
+}
 window.ltAppFromList = function (id, appId) {
   const a = ((ltCur.appsOf || {})[id] || []).find(x => x.id === appId);
   if (!a) { ltCur.appFor[id] = ''; ltCur.appNameFor[id] = ''; ltCur.appStoreFor[id] = ''; ltPaintPreview(); return; }
@@ -45001,6 +45028,8 @@ window.ltPreview = async function () {
   // Сторінки кабінетів приходять з перевірки — без неї вибору не буде.
   if ([...ltCur.picked].some(id => !ltCur.pagesOf[id])) await ltCheck();
   const ids = ltLaunchable();
+  /* Апки, доступні кабінетам, — у фоні: Preview не чекає. */
+  ltAppsAuto(ids).then(() => { if (document.querySelector('#lt-modal .lt-pv')) ltPaintPreview(); });
   const all = ltNumbered(String(ltCur.name || '').trim() || ltCur.r.name, ids.length * ltCur.camps);
   ids.forEach((id, k) => { ltCur.names[id] = all.slice(k * ltCur.camps, (k + 1) * ltCur.camps); });
   ltPaintPreview();

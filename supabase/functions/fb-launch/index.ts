@@ -61,7 +61,7 @@ const CORS = {
 };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-const FN_VERSION = '2026-11-29.6';
+const FN_VERSION = '2026-11-29.7';
 const DEADLINE_MS = 120_000;
 const MAX_ADSETS = 20;
 const MAX_ADS = 60;
@@ -562,6 +562,33 @@ Deno.serve(async (req) => {
      додатки, які доступні в Плей Маркеті». /advertisable_applications
      віддає апки, де токен — розробник; апки з магазину Facebook шукає
      окремо: matched_search_applications (назва, package або посилання). */
+  /* ДОСТУПНІ АПКИ ЗА СПИСКОМ PACKAGE — запасний шлях, коли /applications
+     порожній: для кожного package з вікна Apps питаємо Facebook лише серед
+     апок, до яких у кабінета є доступ (only_apps_with_permission). Що
+     знайшлось — те й доступне. */
+  if (Array.isArray(body.app_avail)) {
+    const pkgs = [...new Set((body.app_avail as unknown[]).map(x => String(x || '').trim()).filter(x => /^[\w]+(\.[\w]+)+$/.test(x)))].slice(0, 40);
+    const out: Json[] = [];
+    let i = 0;
+    const run = async () => {
+      while (i < pkgs.length) {
+        const pkg = pkgs[i++];
+        try {
+          const j = await graph('/act_' + tgt + '/matched_search_applications', T.token,
+            { app_store: 'GOOGLE_PLAY', query_term: pkg, only_apps_with_permission: true, allow_incomplete_app: true, limit: 5 });
+          for (const x of (j.data || []) as Json[]) {
+            const m = String(x.app_id || x.unique_id || '').match(/(\d{8,20})/);
+            const url = String(x.url || '');
+            if (!m || !url.includes(pkg)) continue;
+            if (!out.some(a => a.id === m[1])) out.push({ id: m[1], name: String(x.name || pkg), store: url, pkg });
+          }
+        } catch (_e) { /* одна апка не відповіла — решта йде далі */ }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, pkgs.length) }, run));
+    return reply({ ok: true, mode: 'app_avail', apps: out, asked: pkgs.length });
+  }
+
   if (body.app_search !== undefined) {
     let q = String(body.app_search || '').trim();
     const store = /apps\.apple\.com|itunes/i.test(q) ? 'ITUNES' : 'GOOGLE_PLAY';
