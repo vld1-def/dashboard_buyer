@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 29.11 01:35">
+  <meta name="build" content="build 29.11 01:37">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1080,6 +1080,19 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0; position:abs
   transition: opacity .16s ease, transform .16s ease;
 }
 #glass-cal.open { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
+#glass-cal.is-time { z-index: 400; }
+#glass-cal .gc-d.past { color:#334155; pointer-events:none; }
+#glass-cal.is-time .gc-foot { align-items:center; }
+#glass-cal .gc-time { display:flex; align-items:center; gap:6px; margin-top:10px; padding-top:9px; border-top:1px solid rgba(255,255,255,.08); }
+#glass-cal .gc-tl { font-size:9px; font-weight:900; text-transform:uppercase; letter-spacing:.1em; color:#64748b; margin-right:auto; }
+#glass-cal .gc-time b { color:#64748b; }
+#glass-cal .gc-sel { appearance:none; -webkit-appearance:none; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.1); border-radius:8px; color:#f1f5f9; font:800 12px Inter, sans-serif; padding:5px 8px; text-align:center; cursor:pointer; color-scheme:dark; }
+#glass-cal .gc-sel:hover, #glass-cal .gc-sel:focus { border-color:rgba(59,130,246,.45); outline:none; }
+#glass-cal .gc-quick { display:flex; gap:6px; margin-top:8px; }
+#glass-cal .gc-chip { flex:1; text-align:center; font-size:9px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; padding:6px 4px; border-radius:8px; background:rgba(255,255,255,.05); color:#94a3b8; cursor:pointer; transition:.15s; }
+#glass-cal .gc-chip:hover { background:rgba(59,130,246,.2); color:#fff; }
+#glass-cal .gc-set { color:#fff; background:rgba(59,130,246,.85); padding:4px 12px; border-radius:8px; }
+#glass-cal .gc-set:hover { color:#fff; background:#3b82f6; }
 #glass-cal .gc-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
 #glass-cal .gc-title { font-size:12px; font-weight:800; color:#f1f5f9; letter-spacing:.02em; }
 #glass-cal .gc-nav {
@@ -9101,6 +9114,14 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
 .tk-badge.is-sent { background: rgba(255,255,255,.05); color: var(--text-muted); }
 .tk-remind-box.tk-remind-in { width: 200px; }
 .lc-more { grid-column: 1 / -1; text-align: center; padding: 14px; font: 700 11px Inter, sans-serif; color: var(--text-muted); }
+/* Дзвіночок нагадування — іконка; клік відкриває календар із часом. */
+.tk-bell { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 11px; border-radius: 12px; background: rgba(0,0,0,.2); border: 1px solid rgba(255,255,255,.1); color: var(--text-muted); transition: .15s; white-space: nowrap; }
+.tk-bell svg { width: 15px; height: 15px; flex: 0 0 auto; }
+.tk-bell:hover { color: #fff; border-color: rgba(255,255,255,.2); }
+.tk-bell.is-on { color: #c4b5fd; border-color: rgba(139,92,246,.5); background: rgba(139,92,246,.1); }
+.tk-bell-t { font: 800 11px Inter, sans-serif; }
+.tk-bell-t:empty { display: none; }
+.tk-remind-row .tk-bell { height: 30px; border-radius: 10px; }
   </style>
   <link rel="stylesheet" href="tw.css?v=2a872aba5c">
 </head>
@@ -9361,7 +9382,7 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 01:35</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 01:37</div>
     </div>
   </aside>
 
@@ -10755,10 +10776,12 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
           <option value="High" class="text-red-500">High</option>
         </select>
         <!-- Нагадування в Telegram: day і hour. Порожньо — без нагадування. -->
-        <label class="tk-remind" title="Remind me in Telegram at this day and time">
-          <span class="tk-remind-i">🔔</span>
-          <input type="datetime-local" id="new-task-remind" class="tk-remind-in">
-        </label>
+        <button type="button" class="tk-bell" id="new-task-bell" title="Remind me in Telegram"
+          onclick="openTimeCal(document.getElementById('new-task-remind'), this)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          <span class="tk-bell-t" id="new-task-remind-t"></span>
+        </button>
+        <input type="hidden" id="new-task-remind" onchange="tkBellPaint('new-task-remind')">
         <button onclick="submitNewTask()" class="bg-purple-600 hover:bg-purple-500 px-6 py-2 rounded-xl font-bold text-xs text-white uppercase">Add</button>
       </div>
       <p id="tk-tg-hint" class="hidden -mt-4 mb-4 text-[10px] font-bold text-amber-400/90">Reminders go to Telegram — connect it in Settings → Telegram alerts.</p>
@@ -10796,11 +10819,12 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
 
     <!-- Нагадування: day і hour; швидкі кнопки поруч. -->
     <div class="tk-remind-row mb-3">
-      <span class="text-[9px] font-black uppercase tracking-widest text-slate-500">🔔 Remind</span>
-      <input type="datetime-local" id="detail-remind-input" class="tk-remind-in tk-remind-box">
-      <button type="button" class="tk-chip" onclick="tkRemindQuick('h1')">+1 h</button>
-      <button type="button" class="tk-chip" onclick="tkRemindQuick('tm')">Tomorrow 10:00</button>
-      <button type="button" class="tk-chip" onclick="tkRemindQuick('')">✕</button>
+      <button type="button" class="tk-bell" id="detail-remind-bell" title="Remind me in Telegram"
+        onclick="openTimeCal(document.getElementById('detail-remind-input'), this)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+        <span class="tk-bell-t" id="detail-remind-input-t">Remind</span>
+      </button>
+      <input type="hidden" id="detail-remind-input" onchange="tkBellPaint('detail-remind-input')">
       <span id="detail-remind-state" class="text-[9px] font-bold text-slate-500"></span>
     </div>
 
@@ -12632,7 +12656,7 @@ const m = {};
     await sb.from('tasks').insert([{ team_name: currentTeam, text: i.value, status: 'Not in progress', priority: p,
                                      ...(rm ? { remind_at: rm } : {}) }]);
     i.value = '';
-    const ri = document.getElementById('new-task-remind'); if (ri) ri.value = '';
+    const ri = document.getElementById('new-task-remind'); if (ri) { ri.value = ''; tkBellPaint('new-task-remind'); }
     refreshTasks();
   }
 
@@ -15810,6 +15834,14 @@ function tkRemindBadge(t) {
     ? `<span class="tk-badge is-sent" title="Reminder sent">🔔 sent</span>`
     : `<span class="tk-badge" title="Telegram reminder">🔔 ${tkRemindShort(t.remind_at)}</span>`;
 }
+/* Підпис біля дзвіночка: обраний time або нічого (у деталях — «Remind»). */
+window.tkBellPaint = function (id) {
+  const inp = document.getElementById(id), t = document.getElementById(id + '-t');
+  if (!inp || !t) return;
+  const iso = tkRemindIso(inp);
+  t.textContent = iso ? tkRemindShort(iso) : (id === 'detail-remind-input' ? 'Remind' : '');
+  t.closest('.tk-bell')?.classList.toggle('is-on', !!iso);
+};
 window.tkRemindQuick = function (k) {
   const inp = document.getElementById('detail-remind-input');
   if (!inp) return;
@@ -16087,7 +16119,7 @@ function openTaskDetails(id) {
   document.getElementById('detail-text-input').value = task.text;
   document.getElementById('detail-priority-select').value = task.priority;
   const ri = document.getElementById('detail-remind-input');
-  if (ri) ri.value = tkRemindLocal(task.remind_at);
+  if (ri) { ri.value = tkRemindLocal(task.remind_at); tkBellPaint('detail-remind-input'); }
   const rs = document.getElementById('detail-remind-state');
   if (rs) rs.textContent = task.remind_at && task.reminded_at ? 'sent ' + tkRemindShort(task.reminded_at) : '';
   updatePrioritySelectColor(document.getElementById('detail-priority-select'), task.priority);
@@ -29108,6 +29140,10 @@ function dcRenderWarn(unlinked) {
   const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
   const DOW=['Mo','Tu','We','Th','Fr','Sa','Su'];
   let calEl=null, calInput=null, calView=new Date(), calJustOpened=false;
+  /* РЕЖИМ «ДЕНЬ + ЧАС» — для нагадувань задач. Значення інпута тоді
+     «YYYY-MM-DDTHH:MM». Клік по дню не закриває календар: ще треба time.
+     Закриває «Set». */
+  let calTimeMode=false, calAnchor=null, calDay='', calH=10, calM=0;
 
   function fmtDate(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 
@@ -29122,14 +29158,14 @@ function dcRenderWarn(unlinked) {
     document.addEventListener('click', e=>{
       if (calJustOpened) return;                       // клік, яким щойно відкрили
       if (!calEl.classList.contains('open')) return;
-      if (calEl.contains(e.target) || e.target===calInput) return;
+      if (calEl.contains(e.target) || e.target===calInput || (calAnchor && calAnchor.contains(e.target))) return;
       closeCal();
     });
     window.addEventListener('scroll', e=>{ if(!calEl.contains(e.target)) closeCal(); }, true);
   }
   function renderCal(){
     const y=calView.getFullYear(), m=calView.getMonth();
-    const selVal=calInput?.value||'';
+    const selVal=calTimeMode ? calDay : (calInput?.value||'');
     const todayStr=fmtDate(new Date());
     const first=new Date(y,m,1);
     let start=(first.getDay()+6)%7; // Пн=0
@@ -29143,7 +29179,9 @@ function dcRenderWarn(unlinked) {
       else { d=i-start-dim+1; mm=m+1; other=true; }
       const dt=new Date(yy,mm,d);
       const val=fmtDate(dt);
-      const cls=['gc-d', other?'other':'', val===todayStr?'today':'', val===selVal?'sel':''].join(' ');
+      // Нагадування в минуле не ставлять — минулі дні в режимі часу вимкнені.
+      const past=calTimeMode && val<todayStr;
+      const cls=['gc-d', other?'other':'', past?'past':'', val===todayStr?'today':'', val===selVal?'sel':''].join(' ');
       cells+=`<div class="${cls}" data-v="${val}">${d}</div>`;
     }
     calEl.innerHTML=`
@@ -29153,15 +29191,42 @@ function dcRenderWarn(unlinked) {
         <div class="gc-nav" data-nav="1">›</div>
       </div>
       <div class="gc-grid">${DOW.map(d=>`<div class="gc-dow">${d}</div>`).join('')}${cells}</div>
+      ${calTimeMode ? `<div class="gc-time">
+        <span class="gc-tl">Time</span>
+        <select class="gc-sel" data-t="h">${Array.from({length:24},(_,h)=>`<option value="${h}" ${h===calH?'selected':''}>${String(h).padStart(2,'0')}</option>`).join('')}</select>
+        <b>:</b>
+        <select class="gc-sel" data-t="m">${Array.from({length:12},(_,i)=>i*5).map(mi=>`<option value="${mi}" ${mi===calM?'selected':''}>${String(mi).padStart(2,'0')}</option>`).join('')}</select>
+      </div>
+      <div class="gc-quick">
+        <span class="gc-chip" data-q="h1">In 1 h</span>
+        <span class="gc-chip" data-q="tm">Tomorrow 10:00</span>
+      </div>
       <div class="gc-foot">
+        <span class="gc-btn" data-act="clear">Clear</span>
+        <span class="gc-btn gc-set" data-act="set">Set</span>
+      </div>` : `<div class="gc-foot">
         <span class="gc-btn" data-act="today">Today</span>
         <span class="gc-btn" data-act="clear">Clear</span>
-      </div>`;
+      </div>`}`;
     calEl.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>{ calView.setMonth(calView.getMonth()+Number(b.dataset.nav)); renderCal(); });
+    if (calTimeMode) {
+      calEl.querySelectorAll('.gc-d:not(.past)').forEach(c=>c.onclick=()=>{ calDay=c.dataset.v; renderCal(); });
+      calEl.querySelectorAll('.gc-sel').forEach(x=>x.onchange=()=>{ if(x.dataset.t==='h') calH=+x.value; else calM=+x.value; });
+      calEl.querySelectorAll('.gc-chip').forEach(c=>c.onclick=()=>{
+        const d=new Date();
+        if (c.dataset.q==='h1') { d.setHours(d.getHours()+1); d.setMinutes(Math.ceil(d.getMinutes()/5)*5,0,0); }
+        else { d.setDate(d.getDate()+1); d.setHours(10,0,0,0); }
+        calDay=fmtDate(d); calH=d.getHours(); calM=d.getMinutes()%60; setTimeVal();
+      });
+      calEl.querySelector('[data-act="set"]').onclick=()=>{ if(!calDay) calDay=todayStr; setTimeVal(); };
+      calEl.querySelector('[data-act="clear"]').onclick=()=>setVal('');
+      return;
+    }
     calEl.querySelectorAll('.gc-d').forEach(c=>c.onclick=()=>{ setVal(c.dataset.v); });
     calEl.querySelector('[data-act="today"]').onclick=()=>setVal(todayStr);
     calEl.querySelector('[data-act="clear"]').onclick=()=>setVal('');
   }
+  function setTimeVal(){ setVal(calDay+'T'+String(calH).padStart(2,'0')+':'+String(calM).padStart(2,'0')); }
   function setVal(v){
     if(!calInput) return;
     calInput.value=v;
@@ -29169,13 +29234,23 @@ function dcRenderWarn(unlinked) {
     calInput.dispatchEvent(new Event('change',{bubbles:true}));
     closeCal();
   }
-  function openCal(input){
+  function openCal(input, anchor, timeMode){
     buildCal();
     calInput=input;
-    calView = input.value ? new Date(input.value+'T00:00:00') : new Date();
+    calTimeMode=!!timeMode; calAnchor=anchor||input;
+    if (calTimeMode) {
+      const v=String(input.value||'');
+      const d=v ? new Date(v) : null;
+      const n=new Date(); n.setHours(n.getHours()+1, 0, 0, 0);
+      const base=d && !isNaN(d) ? d : n;
+      calDay=d && !isNaN(d) ? fmtDate(d) : '';
+      calH=base.getHours(); calM=Math.round(base.getMinutes()/5)*5%60;
+      calView=new Date(base);
+    } else calView = input.value ? new Date(input.value+'T00:00:00') : new Date();
+    calEl.classList.toggle('is-time', calTimeMode);
     renderCal();
-    const r=input.getBoundingClientRect();
-    const w=252, h=320;
+    const r=calAnchor.getBoundingClientRect();
+    const w=252, h=calTimeMode ? 400 : 320;
     let x=Math.min(Math.max(8, r.left), window.innerWidth-w-8);
     let yTop=r.bottom+8;
     if (yTop+h > window.innerHeight-8) yTop=Math.max(8, r.top-h-8);
@@ -29194,6 +29269,12 @@ function dcRenderWarn(unlinked) {
     if (calEl?.classList.contains('open') && calInput===inp) { closeCal(); return; } // повторний клік — закрити
     openCal(inp);
   }, true);
+
+  /* Відкрити календар із часом від будь-якої кнопки (дзвіночок задачі). */
+  window.openTimeCal = function(input, anchor){
+    if (calEl?.classList.contains('open') && calInput===input) { closeCal(); return; }
+    openCal(input, anchor, true);
+  };
 
   function init(){ buildDock(); syncDockLabels(); setInterval(syncDockLabels,1500); }
   if (document.readyState==='loading') document.addEventListener('DOMContentLoaded', init);
