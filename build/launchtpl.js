@@ -203,7 +203,7 @@ window.ltOpen = function (id) {
   const r = ltRows.find(x => x.id === id); if (!r) return;
   const s = ltSummary(r.spec || {});
   ltCur = { r, s, picked: new Set(), q: '', name: r.name, budget: s.budgetVal ? String(Math.round(s.budgetVal * 100) / 100) : '',
-            countries: s.countries.join(', '), camps: 1, adCopies: 1, pagesOf: {}, pageFor: {}, names: {},
+            countries: s.countries.join(', '), camps: 1, adCopies: 1, pagesOf: {}, pageFor: {}, appsOf: {}, appFor: {}, pixelsOf: {}, pixelFor: {}, names: {},
             spec: JSON.parse(JSON.stringify(r.spec || {})), off: new Set() };
   ltRes = {};
   ltPaintLaunch();
@@ -315,12 +315,20 @@ window.ltCheck = async function () {
   ltPaintLaunch();
   await Promise.all(ids.map(async id => {
     try {
-      const r = await ltFn({ spec: ltLaunchSpec(), target_account: id, check: true, page_id: ltCur.pageFor[id] || '' });
+      const r = await ltFn({ spec: ltLaunchSpec(), target_account: id, check: true, page_id: ltCur.pageFor[id] || '',
+                             app_id: (ltCur.appFor || {})[id] || '', pixel_id: (ltCur.pixelFor || {})[id] || '' });
       ltRes[id] = r.ok ? { checks: r.j.checks || [] } : { err: r.j.error || 'HTTP ' + r.status, checks: r.j.checks || [] };
       if (r.ok) {
         if (Array.isArray(r.j.pages)) ltCur.pagesOf[id] = r.j.pages;
         else if (!ltCur.pagesOf[id]) ltCur.pagesOf[id] = [];
         if (!ltCur.pageFor[id] && r.j.page) ltCur.pageFor[id] = r.j.page;
+        /* Апки й пікселі, які бачить кабінет, — щоб вибрати при запуску. */
+        ltCur.appsOf = ltCur.appsOf || {}; ltCur.appFor = ltCur.appFor || {};
+        ltCur.pixelsOf = ltCur.pixelsOf || {}; ltCur.pixelFor = ltCur.pixelFor || {};
+        ltCur.appsOf[id] = Array.isArray(r.j.apps) ? r.j.apps : [];
+        if (!ltCur.appFor[id] && r.j.app) ltCur.appFor[id] = r.j.app;
+        ltCur.pixelsOf[id] = Array.isArray(r.j.pixels) ? r.j.pixels : [];
+        if (!ltCur.pixelFor[id] && r.j.pixel) ltCur.pixelFor[id] = r.j.pixel;
         ltCur.pagesErr = ltCur.pagesErr || {};
         ltCur.pagesErr[id] = r.j.pages_err || '';
       }
@@ -412,6 +420,12 @@ function ltPaintPreview() {
               `<option value="${ltEsc(p.id)}"${ltCur.pageFor[id] === p.id ? ' selected' : ''}>${ltEsc(p.name)}</option>`).join('')}</select>`
               : `<em${ltCur.pagesErr && ltCur.pagesErr[id] ? ` title="${ltEsc(ltCur.pagesErr[id])}"` : ''}>no page list${
                   ltCur.pagesErr && ltCur.pagesErr[id] ? ' — Facebook: ' + ltEsc(ltCur.pagesErr[id].slice(0, 90)) : ' — ads try the template’s page'}</em>`}</label>
+          ${((ltCur.appsOf || {})[id] || []).length ? `<label class="lt-pv-page"><span>App</span>
+            <select class="lt-ed-in" onchange="ltCur.appFor['${id}']=this.value" ${ltBusy ? 'disabled' : ''}>${ltCur.appsOf[id].map(a =>
+              `<option value="${ltEsc(a.id)}"${ltCur.appFor[id] === a.id ? ' selected' : ''}>${ltEsc(a.name)}</option>`).join('')}</select></label>` : ''}
+          ${((ltCur.pixelsOf || {})[id] || []).length ? `<label class="lt-pv-page"><span>Pixel</span>
+            <select class="lt-ed-in" onchange="ltCur.pixelFor['${id}']=this.value" ${ltBusy ? 'disabled' : ''}>${ltCur.pixelsOf[id].map(p =>
+              `<option value="${ltEsc(p.id)}"${ltCur.pixelFor[id] === p.id ? ' selected' : ''}>${ltEsc(p.name)}</option>`).join('')}</select></label>` : ''}
           ${x.runs ? `<span class="lt-st ${x.runs.every(q => q.ok) ? 'is-ok' : 'is-warn'}">${x.runs.filter(q => q.ok).length}/${x.runs.length} launched</span>` : ''}</div>
         ${(ltCur.names[id] || []).map((n, k) => {
           const run = x.runs && x.runs[k];
@@ -455,7 +469,8 @@ window.ltLaunch = async function () {
     for (let k = 0; k < names.length; k++) {
       ltPaintPreview();
       try {
-        const r = await ltFn({ spec, target_account: id, name: names[k], overrides: ov, page_id: ltCur.pageFor[id] || '' });
+        const r = await ltFn({ spec, target_account: id, name: names[k], overrides: ov, page_id: ltCur.pageFor[id] || '',
+                               app_id: (ltCur.appFor || {})[id] || '', pixel_id: (ltCur.pixelFor || {})[id] || '' });
         runs[k] = r.ok ? { ok: true, j: r.j } : { ok: false, error: r.j.error || 'HTTP ' + r.status };
         if (r.ok) good++;
       } catch (e) { runs[k] = { ok: false, error: e.message }; }

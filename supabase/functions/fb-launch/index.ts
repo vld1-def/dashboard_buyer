@@ -61,7 +61,7 @@ const CORS = {
 };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-const FN_VERSION = '2026-11-26.1';
+const FN_VERSION = '2026-11-29.1';
 const DEADLINE_MS = 120_000;
 const MAX_ADSETS = 20;
 const MAX_ADS = 60;
@@ -192,8 +192,14 @@ type Check = { level: 'ok' | 'warn' | 'fail' | 'unknown'; text: string };
 /* page: випадкова Сторінка цільового кабінета для оголошень, чия Сторінка
    йому недоступна; lost: Сторінки, яких він не бачить; noAds: оголошень
    не створюємо зовсім — «сам зайду й запущусь». */
-type Fix = { pixel?: string; page?: string; pageName?: string; lost?: string[]; noAds?: boolean; pages?: { id: string; name: string }[]; pagesErr?: string };
+type Fix = { pixel?: string; page?: string; pageName?: string; lost?: string[]; noAds?: boolean; pages?: { id: string; name: string }[]; pagesErr?: string;
+             /* Апка: «я через бота пошарив собі на кабінети апку, як зробити,
+                щоб при заливі ти бачив цю апку». apps — що кабінет може
+                рекламувати; app — та, що піде в адсети замість апки шаблону. */
+             pixels?: { id: string; name: string }[];
+             apps?: { id: string; name: string; store: Json }[]; app?: string; appName?: string; appStore?: string; appFrom?: string; appStoreFrom?: string };
 
+const pixels0 = (spec: Json): string[] => [...new Set((spec.adsets || []).map((a: Json) => String(a.promoted_object?.pixel_id || '')).filter(Boolean))] as string[];
 const pageOf = (cr: Json): string => {
   const story = String(cr?.effective_object_story_id || cr?.object_story_id || '');
   if (story.includes('_')) return story.split('_')[0];
@@ -230,7 +236,7 @@ async function tokenPages(token: string): Promise<Map<string, string> | null> {
 }
 
 async function preflight(spec: Json, T: { token: string; currency: string; status: string },
-                         tgt: string, same: boolean, wantPage = ''): Promise<{ checks: Check[]; fix: Fix }> {
+                         tgt: string, same: boolean, wantPage = '', wantApp = '', wantPixel = ''): Promise<{ checks: Check[]; fix: Fix }> {
   const checks: Check[] = [];
   const fix: Fix = {};
   const adsets: Json[] = spec.adsets || [], ads: Json[] = spec.ads || [];
@@ -285,7 +291,12 @@ async function preflight(spec: Json, T: { token: string; currency: string; statu
   const pixels = [...new Set(adsets.map(a => String(a.promoted_object?.pixel_id || '')).filter(Boolean))];
   if (pixels.length) {
     const own = await listIds('/act_' + tgt + '/adspixels', T.token);
-    for (const px of pixels) {
+    if (own) fix.pixels = [...own.entries()].map(([id, name]) => ({ id, name }));
+    /* Вибраний людиною піксель — головніший за все (як Сторінка й апка). */
+    if (own && wantPixel && own.has(wantPixel)) {
+      fix.pixel = wantPixel;
+      checks.push({ level: 'ok', text: 'pixel ' + own.get(wantPixel) + ' (picked)' });
+    } else for (const px of pixels) {
       if (!own) checks.push({ level: 'unknown', text: 'pixel ' + px + ': could not read this cabinet’s pixels' });
       else if (own.has(px)) checks.push({ level: 'ok', text: 'pixel ' + own.get(px) });
       else if (own.size) {
@@ -296,13 +307,35 @@ async function preflight(spec: Json, T: { token: string; currency: string; statu
     }
   }
   // Апки
+  /* Апку шаблону більше не ВИМАГАЄМО: кабінету її могли й не шарити, а
+     пошарити іншу (через бота постачальника). Читаємо, що кабінет може
+     рекламувати, і даємо вибрати; не вибрали — лишаємо апку шаблону, якщо
+     кабінет її бачить, інакше беремо першу з його апок і кажемо про це. */
   const apps = [...new Set(adsets.map(a => String(a.promoted_object?.application_id || '')).filter(Boolean))];
   if (apps.length) {
-    const can = await listIds('/act_' + tgt + '/advertisable_applications', T.token);
-    for (const ap of apps) {
-      if (!can) checks.push({ level: 'unknown', text: 'app ' + ap + ': could not read which apps this cabinet can advertise' });
-      else if (can.has(ap)) checks.push({ level: 'ok', text: 'app ' + can.get(ap) });
-      else checks.push({ level: 'warn', text: 'app ' + ap + ' is not connected to this cabinet — its ad sets may be refused; link the app to the cabinet' });
+    let list: { id: string; name: string; store: Json }[] | null = null;
+    try {
+      const j = await graph('/act_' + tgt + '/advertisable_applications', T.token, { fields: 'id,name,object_store_urls', limit: 200 });
+      list = (j.data || []).map((x: Json) => ({ id: String(x.id), name: String(x.name || x.id), store: x.object_store_urls || {} }));
+    } catch (e) { listErr = String((e as Error).message || e).slice(0, 220); }
+    const tplApp = apps[0];
+    const tplStore = String((adsets.find(a => a.promoted_object?.application_id)?.promoted_object || {}).object_store_url || '');
+    if (!list) checks.push({ level: 'unknown', text: 'apps: could not read which apps this cabinet can advertise' + (listErr ? ' (' + listErr + ')' : '') });
+    else {
+      fix.apps = list;
+      const has = (id: string) => list!.some(x => x.id === id);
+      const pick = wantApp && has(wantApp) ? wantApp : has(tplApp) ? tplApp : (list[0] ? list[0].id : '');
+      if (!pick) checks.push({ level: 'warn', text: 'this cabinet has no app it can advertise — share the app to it first (ad sets that promote an app may be refused)' });
+      else {
+        const a = list.find(x => x.id === pick)!;
+        const ios = /apple\.com|itunes/i.test(tplStore);
+        const st = a.store || {};
+        fix.app = a.id; fix.appName = a.name; fix.appFrom = tplApp; fix.appStoreFrom = tplStore;
+        fix.appStore = String((ios ? (st.itunes || st.itunes_ipad) : (st.google_play || st.itunes)) || '');
+        if (pick === tplApp) checks.push({ level: 'ok', text: 'app ' + a.name });
+        else checks.push({ level: wantApp ? 'ok' : 'warn', text: 'app ' + a.name + (wantApp ? ' (picked)' : ' — the template’s app is not shared with this cabinet, so its app is used; pick another in Preview if needed') });
+        if (pick !== tplApp && !fix.appStore) checks.push({ level: 'warn', text: 'app ' + a.name + ': Facebook gave no store link — the ad sets keep the template’s store link' });
+      }
     }
   }
   // Власні аудиторії старого кабінета
@@ -334,6 +367,10 @@ function shape(spec: Json, ov: Json, fix: Fix, same: boolean): { camp: Json; ads
     if (countries.length && a.targeting) a.targeting.geo_locations = { countries };
     if (!same && a.targeting) { delete a.targeting.custom_audiences; delete a.targeting.excluded_custom_audiences; }
     if (fix.pixel && a.promoted_object?.pixel_id) a.promoted_object.pixel_id = fix.pixel;
+    if (fix.app && fix.app !== fix.appFrom && a.promoted_object?.application_id) {
+      a.promoted_object.application_id = fix.app;
+      if (fix.appStore) a.promoted_object.object_store_url = fix.appStore;
+    }
     if (!same && a.is_dynamic_creative) { delete a.is_dynamic_creative; dyn = true; }
     return a;
   });
@@ -499,12 +536,24 @@ Deno.serve(async (req) => {
   let shaped: { camp: Json; adsets: Json[]; ads: Json[]; notes?: string[] };
   let warns: string[] = [];
   if (fromSpec) {
-    const pf = await preflight(spec, T, tgt, same, String(body.page_id || '').trim());
+    const pf = await preflight(spec, T, tgt, same, String(body.page_id || '').trim(), String(body.app_id || '').trim(), String(body.pixel_id || '').trim());
     if (body.check) return reply({ ok: true, mode: 'check', target_account: tgt, sample, checks: pf.checks,
-      pages: pf.fix.pages || [], page: pf.fix.page || '', pages_err: pf.fix.pagesErr || '' });
+      pages: pf.fix.pages || [], page: pf.fix.page || '', pages_err: pf.fix.pagesErr || '',
+      apps: (pf.fix.apps || []).map(a => ({ id: a.id, name: a.name })), app: pf.fix.app || '',
+      pixels: pf.fix.pixels || [], pixel: pf.fix.pixel || (pixels0(spec)[0] || '') });
     const bad = pf.checks.filter(c => c.level === 'fail');
     if (bad.length) return reply({ error: 'not launched: ' + bad.map(c => c.text).join('; '), checks: pf.checks }, 409);
     shaped = shape(spec, body.overrides || {}, pf.fix, same);
+    /* Інша апка — і в креативах: посилання на магазин і id апки в
+       call_to_action/link_data вказували на апку шаблону. */
+    if (pf.fix.app && pf.fix.appFrom && pf.fix.app !== pf.fix.appFrom) {
+      const swap = (v: Json): Json => {
+        let t = JSON.stringify(v).split('"' + pf.fix.appFrom + '"').join('"' + pf.fix.app + '"');
+        if (pf.fix.appStoreFrom && pf.fix.appStore) t = t.split(JSON.stringify(pf.fix.appStoreFrom).slice(1, -1)).join(JSON.stringify(pf.fix.appStore).slice(1, -1));
+        return JSON.parse(t);
+      };
+      shaped.ads = shaped.ads.map(swap);
+    }
     warns = pf.checks.filter(c => c.level === 'warn').map(c => c.text).concat(shaped.notes || []);
   } else {
     if (S && S.currency && T.currency && S.currency !== T.currency)
