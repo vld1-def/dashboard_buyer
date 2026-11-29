@@ -316,7 +316,8 @@ window.ltCheck = async function () {
   await Promise.all(ids.map(async id => {
     try {
       const r = await ltFn({ spec: ltLaunchSpec(), target_account: id, check: true, page_id: ltCur.pageFor[id] || '',
-                             app_id: (ltCur.appFor || {})[id] || '', pixel_id: (ltCur.pixelFor || {})[id] || '' });
+                             app_id: (ltCur.appFor || {})[id] || '', pixel_id: (ltCur.pixelFor || {})[id] || '',
+                             app_store_url: (ltCur.appStoreFor || {})[id] || '', app_name: (ltCur.appNameFor || {})[id] || '' });
       ltRes[id] = r.ok ? { checks: r.j.checks || [] } : { err: r.j.error || 'HTTP ' + r.status, checks: r.j.checks || [] };
       if (r.ok) {
         if (Array.isArray(r.j.pages)) ltCur.pagesOf[id] = r.j.pages;
@@ -390,13 +391,56 @@ function ltPvAdsetRow(id) {
     `<option value="${ltEsc(o.id)}"${cur === o.id ? ' selected' : ''}>${ltEsc(o.name)}</option>`).join('')}</select>`;
   const evs = LT_EVENTS.includes(ev) || !ev ? LT_EVENTS : [ev, ...LT_EVENTS];
   return `<div class="lt-pv-adset"><span class="lt-pv-adset-h">Ad set</span>
-    ${ltCur.hasApp ? `<label class="lt-pv-page"><span>App</span>${apps.length ? sel(apps, (ltCur.appFor || {})[id], 'ltCur.appFor')
-      : `<em title="${ltEsc(err)}">${err ? 'no app list — Facebook: ' + ltEsc(err.slice(0, 90)) : 'this cabinet sees no app — share the app to it'}</em>`}</label>` : ''}
+    ${ltCur.hasApp ? ltPvAppBox(id) : ''}
     ${hasPx ? `<label class="lt-pv-page"><span>Pixel</span>${pixels.length ? sel(pixels, (ltCur.pixelFor || {})[id], 'ltCur.pixelFor') : '<em>no pixel list</em>'}</label>` : ''}
     ${ev ? `<label class="lt-pv-page"><span>Event</span><select class="lt-ed-in" onchange="ltCur.eventFor['${id}']=this.value" ${dis}>${evs.map(e =>
       `<option value="${e}"${ev === e ? ' selected' : ''}>${e.toLowerCase().replace(/_/g, ' ')}</option>`).join('')}</select></label>` : ''}
   </div>`;
 }
+/* АПКА — ПОШУКОМ У МАГАЗИНІ, як «App name» в Ads Manager. «воно
+   підтягує апку, яку я створював, щоб токен працював, а треба додатки,
+   які доступні в Плей Маркеті». Вводиш назву, package або посилання з
+   Google Play — fb-launch питає Facebook (matched_search_applications)
+   саме для цього кабінета. Вибрана апка йде в адсети разом із її
+   посиланням на магазин. Не вибрали — лишається апка шаблону. */
+function ltPvAppBox(id) {
+  ltCur.appFor = ltCur.appFor || {}; ltCur.appNameFor = ltCur.appNameFor || {}; ltCur.appStoreFor = ltCur.appStoreFor || {};
+  ltCur.appQ = ltCur.appQ || {}; ltCur.appHits = ltCur.appHits || {};
+  const picked = ltCur.appStoreFor[id] ? ltCur.appNameFor[id] : '';
+  const hits = ltCur.appHits[id];
+  const dis = ltBusy ? 'disabled' : '';
+  return `<div class="lt-pv-app"><span class="lt-pv-app-l">App</span>
+    <span class="lt-pv-app-cur${picked ? ' is-on' : ''}">${picked ? ltEsc(picked) : 'template’s app'}</span>
+    <input class="lt-ed-in lt-pv-app-q" placeholder="Search Google Play: name, package or link" value="${ltEsc(ltCur.appQ[id] || '')}"
+      oninput="ltCur.appQ['${id}']=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();ltAppSearch('${id}')}" ${dis}>
+    <button type="button" class="lt-md-btn" onclick="ltAppSearch('${id}')" ${dis}>Search</button>
+    ${hits === 'busy' ? '<em>searching…</em>' : typeof hits === 'string' ? `<em>${ltEsc(hits)}</em>` : ''}
+    ${Array.isArray(hits) ? `<div class="lt-pv-app-hits">${hits.length ? hits.map((a, k) => `<button type="button" class="lt-pv-app-hit" onclick="ltAppPick('${id}', ${k})">
+        ${a.icon ? `<img src="${ltEsc(a.icon)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<b>${ltEsc(a.name)}</b><small>${ltEsc((a.url.match(/id=([\w.]+)/) || [])[1] || a.store)}</small></button>`).join('')
+      : '<em>nothing found — try the package (com.…) or paste the Google Play link</em>'}</div>` : ''}
+  </div>`;
+}
+window.ltAppSearch = async function (id) {
+  const q = String((ltCur.appQ || {})[id] || '').trim();
+  if (q.length < 2) return;
+  ltCur.appHits[id] = 'busy'; ltPaintPreview();
+  try {
+    const r = await ltFn({ spec: ltLaunchSpec(), target_account: id, app_search: q });
+    ltCur.appHits[id] = r.ok ? (r.j.apps || []) : 'Facebook: ' + (r.j.error || 'HTTP ' + r.status);
+  } catch (e) { ltCur.appHits[id] = e.message; }
+  ltPaintPreview();
+};
+window.ltAppPick = function (id, k) {
+  const a = (ltCur.appHits[id] || [])[k]; if (!a) return;
+  /* Та сама апка — одразу в усі кабінети цього запуску, де її ще не вибрали:
+     зазвичай заливають одну апку в кілька кабінетів. */
+  [...ltCur.picked].forEach(cid => {
+    if (cid !== id && ltCur.appStoreFor[cid]) return;
+    ltCur.appFor[cid] = a.id; ltCur.appNameFor[cid] = a.name; ltCur.appStoreFor[cid] = a.url;
+  });
+  ltCur.appHits[id] = null;
+  ltPaintPreview();
+};
 window.ltPvToggle = function (k, on) { if (on) ltCur.off.delete(k); else ltCur.off.add(k); ltPaintPreview(); };
 /* Правки цього запуску — у шаблон, якщо людина хоче їх лишити. */
 window.ltPvSaveTpl = async function () {
@@ -492,7 +536,8 @@ window.ltLaunch = async function () {
       ltPaintPreview();
       try {
         const r = await ltFn({ spec, target_account: id, name: names[k], overrides: { ...ov, event: (ltCur.eventFor || {})[id] || '' }, page_id: ltCur.pageFor[id] || '',
-                               app_id: (ltCur.appFor || {})[id] || '', pixel_id: (ltCur.pixelFor || {})[id] || '' });
+                               app_id: (ltCur.appFor || {})[id] || '', pixel_id: (ltCur.pixelFor || {})[id] || '',
+                               app_store_url: (ltCur.appStoreFor || {})[id] || '', app_name: (ltCur.appNameFor || {})[id] || '' });
         runs[k] = r.ok ? { ok: true, j: r.j } : { ok: false, error: r.j.error || 'HTTP ' + r.status };
         if (r.ok) good++;
       } catch (e) { runs[k] = { ok: false, error: e.message }; }

@@ -61,7 +61,7 @@ const CORS = {
 };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-const FN_VERSION = '2026-11-29.2';
+const FN_VERSION = '2026-11-29.3';
 const DEADLINE_MS = 120_000;
 const MAX_ADSETS = 20;
 const MAX_ADS = 60;
@@ -236,7 +236,7 @@ async function tokenPages(token: string): Promise<Map<string, string> | null> {
 }
 
 async function preflight(spec: Json, T: { token: string; currency: string; status: string },
-                         tgt: string, same: boolean, wantPage = '', wantApp = '', wantPixel = ''): Promise<{ checks: Check[]; fix: Fix }> {
+                         tgt: string, same: boolean, wantPage = '', wantApp = '', wantPixel = '', wantAppStore = '', wantAppName = ''): Promise<{ checks: Check[]; fix: Fix }> {
   const checks: Check[] = [];
   const fix: Fix = {};
   const adsets: Json[] = spec.adsets || [], ads: Json[] = spec.ads || [];
@@ -307,10 +307,10 @@ async function preflight(spec: Json, T: { token: string; currency: string; statu
     }
   }
   // Апки
-  /* Апку шаблону більше не ВИМАГАЄМО: кабінету її могли й не шарити, а
-     пошарити іншу (через бота постачальника). Читаємо, що кабінет може
-     рекламувати, і даємо вибрати; не вибрали — лишаємо апку шаблону, якщо
-     кабінет її бачить, інакше беремо першу з його апок і кажемо про це. */
+  /* Апку шаблону більше не ВИМАГАЄМО: кабінету могли пошарити іншу (через
+     бота постачальника). Вибрана в Preview (пошук у магазині) — головніша.
+     Не вибрали — лишаємо апку шаблону. Першу-ліпшу з advertisable_applications
+     НЕ підставляємо: там зазвичай службова апка, під якою зроблено токен. */
   const apps = [...new Set(adsets.map(a => String(a.promoted_object?.application_id || '')).filter(Boolean))];
   if (apps.length) {
     let list: { id: string; name: string; store: Json }[] | null = null;
@@ -323,18 +323,24 @@ async function preflight(spec: Json, T: { token: string; currency: string; statu
     if (!list) { fix.appsErr = listErr || 'Facebook did not answer'; checks.push({ level: 'unknown', text: 'apps: could not read which apps this cabinet can advertise' + (listErr ? ' (' + listErr + ')' : '') }); }
     else {
       fix.apps = list;
+    }
+    /* Вибрана з пошуку в магазині — головніша за все: її в списку
+       «advertisable» може й не бути (там апки розробника токена). */
+    if (wantApp && wantAppStore) {
+      fix.app = wantApp; fix.appName = wantAppName || wantApp; fix.appFrom = tplApp; fix.appStoreFrom = tplStore;
+      fix.appStore = wantAppStore;
+      checks.push({ level: 'ok', text: 'app ' + fix.appName + ' (picked from the store)' });
+    } else if (list) {
       const has = (id: string) => list!.some(x => x.id === id);
-      const pick = wantApp && has(wantApp) ? wantApp : has(tplApp) ? tplApp : (list[0] ? list[0].id : '');
-      if (!pick) checks.push({ level: 'warn', text: 'this cabinet has no app it can advertise — share the app to it first (ad sets that promote an app may be refused)' });
+      const pick = wantApp && has(wantApp) ? wantApp : has(tplApp) ? tplApp : '';
+      if (!pick) checks.push({ level: 'warn', text: 'the template’s app is not in this cabinet’s list — search the app in Preview (Ad set → App), or the template’s app is used as is' });
       else {
         const a = list.find(x => x.id === pick)!;
         const ios = /apple\.com|itunes/i.test(tplStore);
         const st = a.store || {};
         fix.app = a.id; fix.appName = a.name; fix.appFrom = tplApp; fix.appStoreFrom = tplStore;
         fix.appStore = String((ios ? (st.itunes || st.itunes_ipad) : (st.google_play || st.itunes)) || '');
-        if (pick === tplApp) checks.push({ level: 'ok', text: 'app ' + a.name });
-        else checks.push({ level: wantApp ? 'ok' : 'warn', text: 'app ' + a.name + (wantApp ? ' (picked)' : ' — the template’s app is not shared with this cabinet, so its app is used; pick another in Preview if needed') });
-        if (pick !== tplApp && !fix.appStore) checks.push({ level: 'warn', text: 'app ' + a.name + ': Facebook gave no store link — the ad sets keep the template’s store link' });
+        checks.push({ level: 'ok', text: 'app ' + a.name + (pick === wantApp && pick !== tplApp ? ' (picked)' : '') });
       }
     }
   }
@@ -537,10 +543,34 @@ Deno.serve(async (req) => {
   if (T.scopes.length && !T.scopes.includes('ads_management'))
     return reply({ error: 'the token of cabinet ' + tgt + ' has no ads_management — it can only read' }, 400);
 
+  /* ПОШУК АПКИ В МАГАЗИНІ — як поле «App name» в Ads Manager.
+     «воно підтягує апку, яку я створював, щоб токен працював, а треба
+     додатки, які доступні в Плей Маркеті». /advertisable_applications
+     віддає апки, де токен — розробник; апки з магазину Facebook шукає
+     окремо: matched_search_applications (назва, package або посилання). */
+  if (body.app_search !== undefined) {
+    let q = String(body.app_search || '').trim();
+    const store = /apps\.apple\.com|itunes/i.test(q) ? 'ITUNES' : 'GOOGLE_PLAY';
+    const pkg = q.match(/[?&]id=([\w.]+)/);
+    if (pkg) q = pkg[1];
+    if (q.length < 2) return reply({ ok: true, mode: 'app_search', apps: [] });
+    try {
+      const j = await graph('/act_' + tgt + '/matched_search_applications', T.token,
+        { app_store: store, query_term: q, allow_incomplete_app: true, limit: 15 });
+      const apps = (j.data || []).map((x: Json) => ({
+        id: String(x.app_id || x.fb_app_id || ''), name: String(x.name || ''), url: String(x.url || ''),
+        icon: String(x.icon_url || ''), store: String(x.search_source_store || x.store || store),
+        events: x.are_app_events_unavailable === true ? false : true
+      })).filter((a: Json) => a.id);
+      return reply({ ok: true, mode: 'app_search', apps });
+    } catch (e) { return reply({ ok: false, mode: 'app_search', error: String((e as Error).message) }, 400); }
+  }
+
   let shaped: { camp: Json; adsets: Json[]; ads: Json[]; notes?: string[] };
   let warns: string[] = [];
   if (fromSpec) {
-    const pf = await preflight(spec, T, tgt, same, String(body.page_id || '').trim(), String(body.app_id || '').trim(), String(body.pixel_id || '').trim());
+    const pf = await preflight(spec, T, tgt, same, String(body.page_id || '').trim(), String(body.app_id || '').trim(), String(body.pixel_id || '').trim(),
+      String(body.app_store_url || '').trim(), String(body.app_name || '').trim());
     if (body.check) return reply({ ok: true, mode: 'check', target_account: tgt, sample, checks: pf.checks,
       pages: pf.fix.pages || [], page: pf.fix.page || '', pages_err: pf.fix.pagesErr || '',
       apps: (pf.fix.apps || []).map(a => ({ id: a.id, name: a.name })), app: pf.fix.app || '', apps_err: pf.fix.appsErr || '',
