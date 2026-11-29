@@ -190,7 +190,7 @@ window.wgRevoke = async function () {
 
 
 /* Таби розділу Layout — так само, як в Integrations; вибір пам'ятаємо. */
-const LSUB = ['pages', 'widgets', 'tools', 'dock', 'report'];
+const LSUB = ['pages', 'tools', 'dock', 'report'];
 window.setLayoutTab = function (which) {
   if (!LSUB.includes(which)) which = LSUB[0];
   try { localStorage.setItem('set_lsub', which); } catch (e) {}
