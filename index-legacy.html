@@ -1926,8 +1926,14 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0; position:abs
           <option value="Medium">Medium</option>
           <option value="High" class="text-red-500">High</option>
         </select>
+        <!-- Нагадування в Telegram: день і година. Порожньо — без нагадування. -->
+        <label class="tk-remind" title="Remind me in Telegram at this day and time">
+          <span class="tk-remind-i">🔔</span>
+          <input type="datetime-local" id="new-task-remind" class="tk-remind-in">
+        </label>
         <button onclick="submitNewTask()" class="bg-purple-600 hover:bg-purple-500 px-6 py-2 rounded-xl font-bold text-xs text-white uppercase">Add</button>
       </div>
+      <p id="tk-tg-hint" class="hidden -mt-4 mb-4 text-[10px] font-bold text-amber-400/90">Reminders go to Telegram — connect it in Settings → Telegram alerts.</p>
 
       <!-- ТАБИ з лічильниками -->
       <div class="flex gap-4 border-b border-white/5">
@@ -1958,6 +1964,16 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0; position:abs
         </select>
       </div>
       <button onclick="closeTaskDetails()" class="text-muted-dynamic hover:text-white transition">✕</button>
+    </div>
+
+    <!-- Нагадування: день і година; швидкі кнопки поруч. -->
+    <div class="tk-remind-row mb-3">
+      <span class="text-[9px] font-black uppercase tracking-widest text-slate-500">🔔 Remind</span>
+      <input type="datetime-local" id="detail-remind-input" class="tk-remind-in tk-remind-box">
+      <button type="button" class="tk-chip" onclick="tkRemindQuick('h1')">+1 h</button>
+      <button type="button" class="tk-chip" onclick="tkRemindQuick('tm')">Tomorrow 10:00</button>
+      <button type="button" class="tk-chip" onclick="tkRemindQuick('')">✕</button>
+      <span id="detail-remind-state" class="text-[9px] font-bold text-slate-500"></span>
     </div>
 
     <!-- Поле для редагування тексту -->
@@ -3475,8 +3491,12 @@ const m = {};
   async function submitNewTask() {
     const i = document.getElementById('new-task-input'), p = document.getElementById('new-task-priority').value;
     if(!i.value.trim()) return;
-    await sb.from('tasks').insert([{ team_name: currentTeam, text: i.value, status: 'Not in progress', priority: p }]);
-    i.value = ''; refreshTasks();
+    const rm = tkRemindIso(document.getElementById('new-task-remind'));
+    await sb.from('tasks').insert([{ team_name: currentTeam, text: i.value, status: 'Not in progress', priority: p,
+                                     ...(rm ? { remind_at: rm } : {}) }]);
+    i.value = '';
+    const ri = document.getElementById('new-task-remind'); if (ri) ri.value = '';
+    refreshTasks();
   }
 
   async function refreshReports() {
@@ -6389,6 +6409,53 @@ function updateSyncStatus(status) {
 }
 
 // --- 2. РЕНДЕР ТАСКІВ (Mission Center) ---
+/* ═══ НАГАДУВАННЯ ЗАДАЧ (TASK_REMIND.sql + функція task-remind) ═══
+   «зробив таск і треба щоб мені нагадало в якийсь день в якісь годині».
+   Поле datetime-local — це місцевий час браузера; в базу — ISO (UTC). */
+function tkRemindIso(inp) {
+  const v = inp && inp.value;
+  if (!v) return null;
+  const d = new Date(v);
+  return isNaN(d) ? null : d.toISOString();
+}
+function tkRemindLocal(iso) {
+  if (!iso) return '';
+  const d = new Date(iso); if (isNaN(d)) return '';
+  const p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+function tkRemindShort(iso) {
+  const d = new Date(iso); if (isNaN(d)) return '';
+  const p = n => String(n).padStart(2, '0');
+  return p(d.getDate()) + '.' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+/* Значок на картці: ще чекає — час; уже надіслано — приглушено. */
+function tkRemindBadge(t) {
+  if (!t.remind_at || t.status === 'Completed') return '';
+  return t.reminded_at
+    ? `<span class="tk-badge is-sent" title="Reminder sent">🔔 sent</span>`
+    : `<span class="tk-badge" title="Telegram reminder">🔔 ${tkRemindShort(t.remind_at)}</span>`;
+}
+window.tkRemindQuick = function (k) {
+  const inp = document.getElementById('detail-remind-input');
+  if (!inp) return;
+  if (!k) { inp.value = ''; return; }
+  const d = new Date();
+  if (k === 'h1') d.setHours(d.getHours() + 1);
+  else { d.setDate(d.getDate() + 1); d.setHours(10, 0, 0, 0); }
+  inp.value = tkRemindLocal(d.toISOString());
+};
+/* Чи зв'язаний Telegram — щоб сказати одразу, а не дивуватись, чому
+   нагадування не прийшло. Питаємо раз за сесію. */
+let tkTgOk = null;
+async function tkTgHint() {
+  if (tkTgOk === null && typeof tgMine === 'function') {
+    try { const m = await tgMine(); tkTgOk = !!(m && m.row && m.row.chat_id); } catch (e) { tkTgOk = true; }
+  }
+  const h = document.getElementById('tk-tg-hint');
+  if (h) h.classList.toggle('hidden', tkTgOk !== false);
+}
+
 function renderTasks(filter) {
   const container = document.getElementById('task-list-container'); 
   if (!container) return;
@@ -6413,6 +6480,7 @@ function renderTasks(filter) {
           <div class="flex items-center gap-2 mb-1">
             <span class="text-[9px] font-black opacity-30">${normalizeDate(t.created_at)}</span>
             ${t.tag === 'TeamLead' ? '<span class="bg-red-500 text-[8px] px-1.5 rounded text-white font-black animate-pulse">TL</span>' : ''}
+            ${tkRemindBadge(t)}
           </div>
           <p class="text-sm task-text-style truncate opacity-90">${t.text}</p>
         </div>
@@ -6643,6 +6711,10 @@ function openTaskDetails(id) {
   document.getElementById('detail-date').innerText = normalizeDate(task.created_at);
   document.getElementById('detail-text-input').value = task.text;
   document.getElementById('detail-priority-select').value = task.priority;
+  const ri = document.getElementById('detail-remind-input');
+  if (ri) ri.value = tkRemindLocal(task.remind_at);
+  const rs = document.getElementById('detail-remind-state');
+  if (rs) rs.textContent = task.remind_at && task.reminded_at ? 'sent ' + tkRemindShort(task.reminded_at) : '';
   updatePrioritySelectColor(document.getElementById('detail-priority-select'), task.priority);
   modal.classList.remove('hidden');
 }
@@ -6853,9 +6925,16 @@ async function saveDetailedTask() {
   btn.disabled = true;
 
   // Запит до Supabase замість google.script.run
+  /* Нагадування: змінили час — reminded_at чистимо, щоб надіслалось
+     знову; не міняли — лишаємо як є (не перенадсилати те, що вже пішло). */
+  const was = (taskData.find(t => t.id === currentEditingTaskId) || {}).remind_at || null;
+  const rm = tkRemindIso(document.getElementById('detail-remind-input'));
+  const same = (was ? new Date(was).getTime() : null) === (rm ? new Date(rm).getTime() : null);
+  const upd = { text: newText, priority: newPrio };
+  if (!same) { upd.remind_at = rm; upd.reminded_at = null; }
   const { error } = await sb
     .from('tasks')
-    .update({ text: newText, priority: newPrio })
+    .update(upd)
     .eq('id', currentEditingTaskId);
 
   btn.innerText = originalText;
@@ -7064,7 +7143,7 @@ function toggleReportModal() {
 function toggleTaskModal() { 
   const m = document.getElementById('task-modal');
   m.classList.toggle('hidden');
-  if (!m.classList.contains('hidden')) refreshTasks();
+  if (!m.classList.contains('hidden')) { refreshTasks(); tkTgHint(); }
 }
 function toggleCalculator() { document.getElementById('calc-modal').classList.toggle('hidden'); }
 

@@ -1255,6 +1255,58 @@ async function cardDay(base: string, hdr: Record<string, string>, uid: string,
     + (fresh ? '\n\n' + fresh : '');
 }
 
+/* ═══ КНОПКИ НАГАДУВАННЯ ЗАДАЧІ ═══
+
+   ✅ Done — задача «Completed»; ⏰ +1 h — нагадати знову за годину;
+   ⏰ Tomorrow — завтра о 10:00 за Києвом. Натиснути може лише той чат,
+   чия задача: чат → tg_links.user_id → tasks.created_by. Після дії
+   кнопки з повідомлення знімаємо й дописуємо, що зроблено. */
+const KYIV_TZ = 'Europe/Kyiv';
+function kyivTomorrowAt(hour: number): string {
+  const now = new Date();
+  // Зсув Києва від UTC на цю мить (з урахуванням літнього часу).
+  const off = (d: Date) => {
+    const p = new Intl.DateTimeFormat('en-US', { timeZone: KYIV_TZ, hourCycle: 'h23',
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      .formatToParts(d).reduce((a: Record<string, string>, x) => (a[x.type] = x.value, a), {});
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - Math.floor(d.getTime() / 60000) * 60000;
+  };
+  const local = new Date(now.getTime() + off(now));
+  const t = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + 1, hour, 0);
+  return new Date(t - off(new Date(t))).toISOString();
+}
+async function taskButton(token: string, base: string, hdr: Record<string, string>,
+                          chat: number | string, msgId: number, msgText: string, data: string): Promise<void> {
+  const [, act, id] = data.split(':');
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return;
+  const who = await pick(base, hdr, 'tg_links?select=user_id&chat_id=eq.' + encodeURIComponent(String(chat)) + '&limit=1');
+  const task = await pick(base, hdr, 'tasks?select=id,created_by,status&id=eq.' + id + '&limit=1');
+  if (!who.length || !task.length || String(task[0].created_by) !== String(who[0].user_id)) {
+    await reply(token, chat, 'This task is not yours or no longer exists.');
+    return;
+  }
+  let patch: Record<string, unknown> = {}, note = '';
+  if (act === 'done') { patch = { status: 'Completed' }; note = '✅ Done'; }
+  else if (act === 'h1') {
+    patch = { remind_at: new Date(Date.now() + 3600_000).toISOString(), reminded_at: null };
+    note = '⏰ Snoozed for 1 hour';
+  } else if (act === 'tm') {
+    patch = { remind_at: kyivTomorrowAt(10), reminded_at: null };
+    note = '⏰ Snoozed to tomorrow 10:00';
+  } else return;
+  const res = await fetch(base + '/rest/v1/tasks?id=eq.' + id, {
+    method: 'PATCH', headers: { ...hdr, Prefer: 'return=minimal' }, body: JSON.stringify(patch)
+  }).catch(() => null);
+  if (!res || !res.ok) { await reply(token, chat, '⚠ Could not update the task, try again.'); return; }
+  try {
+    await fetch('https://api.telegram.org/bot' + token + '/editMessageText', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ chat_id: chat, message_id: msgId, text: (msgText || 'Reminder') + '\n\n' + note,
+                             disable_web_page_preview: true })
+    });
+  } catch (_e) { /* не відредагувалось — дія однаково виконана */ }
+}
+
 Deno.serve(async (req) => {
   /* Telegram чекає 200 майже на все. Відповідь 500 він вважає збоєм і
      надсилає те саме повідомлення знову і знову — тож помилки ковтаємо
@@ -1299,6 +1351,12 @@ async function handle(req: Request): Promise<Response> {
     // Кнопку відпускаємо ПЕРШОЮ дією: поки цього не зробиш, вона
     // крутиться, і бот виглядає мертвим, хоч і працює.
     await ackButton(token, String(cb.id || ''));
+    /* Кнопки під нагадуванням задачі (task-remind): «t:<дія>:<id>». */
+    if (cbChat && String(cb.data || '').startsWith('t:')) {
+      await taskButton(token, base, hdr, cbChat, Number(cb?.message?.message_id || 0),
+                       String(cb?.message?.text || ''), String(cb.data));
+      return new Response('ok', { status: 200 });
+    }
     if (cbChat) await answer(token, base, hdr, cbChat, String(cb.data || 'sum'));
     return new Response('ok', { status: 200 });
   }
