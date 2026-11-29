@@ -238,7 +238,6 @@ const own = await page.evaluate(async () => {
   await ltPreview();
   ltPvScope('333'); ltPvNode('a0');
   const sharedNote = document.querySelector('#lt-modal .lt-x-own').innerText;
-  ltPvOwn('333');
   const inp = document.querySelector('#lt-modal .lt-pv .lt-ed-row .lt-ed-in.is-name');
   inp.value = 'Only in 333'; inp.dispatchEvent(new Event('input'));
   document.querySelectorAll('#lt-modal .lt-tree-ad input')[1].click();
@@ -247,11 +246,16 @@ const own = await page.evaluate(async () => {
   const sharedName = ltCur.spec.ads[0].name;
   await ltLaunch();
   const by = id => (__calls.find(c => !c.check && c.target_account === id) || {}).spec;
-  return { sharedNote, ownNote, sharedName, s222: by('222').ads.map(d => d.name), s333: by('333').ads.map(d => d.name) };
+  // переглянув кабінет без змін — він і далі бере свіжі спільні правки
+  ltPvScope('222'); ltPvNode('a0'); ltPvScope('');
+  ltCur.spec.ads[1].name = 'Shared edit';
+  const follow = ltLaunchSpec('222').ads.map(d => d.name).join();
+  return { sharedNote, ownNote, sharedName, follow, s222: by('222').ads.map(d => d.name), s333: by('333').ads.map(d => d.name) };
 });
-ok('кабінет: спершу видно, що оголошення спільні, і кнопка «лише для нього»', /every cabinet/.test(own.sharedNote) && /Edit only for/.test(own.sharedNote), own.sharedNote);
+ok('вибрав кабінет — одразу правиш лише його, без кнопок', /Editing only/.test(own.sharedNote) && !/Edit only for/.test(own.sharedNote), own.sharedNote);
+ok('кабінет, де нічого не міняли, бере свіжі спільні правки', own.follow === 'KG_1,Shared edit', own.follow);
 ok('свої оголошення кабінета: правка й вимкнення лише в ньому, інші — як були', own.sharedName === 'KG_1' && own.s222.join() === 'KG_1,KG_2'
-  && own.s333.join() === 'Only in 333' && /Own ads/.test(own.ownNote), own);
+  && own.s333.join() === 'Only in 333' && /own changes/.test(own.ownNote), own);
 
 /* Бібліотека креативів: завантаження саме лягає в бібліотеку, вибір з
    неї ставить креатив на оголошення або на окрему мову. */

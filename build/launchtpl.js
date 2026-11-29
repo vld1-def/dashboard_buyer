@@ -379,22 +379,34 @@ function ltLaunchSpec(id) {
   /* «вибираю кабінет і редагую креатив — зберігається всюди»: кабінет
      може мати СВОЇ оголошення (ltCur.specFor[id]) — тоді в запуск іде їх
      копія зі своїми вимкненими. */
-  const own = id && ltOwn(id);
+  const own = id && ltOwnReal(id);
   if (own) { sp.ads = JSON.parse(JSON.stringify(own.ads)).filter((d, i) => !own.off.has('a' + i)); return sp; }
   sp.ads = (sp.ads || []).filter((d, i) => !ltCur.off.has('a' + i));
   return sp;
 }
+/* «краще я вибиратиму кабінет і так редагувати»: вибрав кабінет — правиш
+   його копію оголошень одразу, без кнопок. Копія, в якій нічого не
+   змінили, нічого не важить: кабінет і далі бере спільні оголошення (і
+   свіжі спільні правки), а копія оновлюється при наступному виборі. */
 const ltOwn = id => (id && ltCur && ltCur.specFor && ltCur.specFor[id]) || null;
-const ltAdsOf = id => { const o = ltOwn(id); return o ? o.ads : ((ltCur.spec || {}).ads || []); };
-const ltOffOf = id => { const o = ltOwn(id); return o ? o.off : ltCur.off; };
-window.ltPvOwn = function (id) {
+const ltSnap = o => JSON.stringify(o.ads) + '|' + [...o.off].sort().join();
+const ltOwnReal = id => { const o = ltOwn(id); return o && ltSnap(o) !== o.snap ? o : null; };
+function ltOwnEnsure(id) {
+  const o = ltOwn(id);
+  if (o && ltSnap(o) !== o.snap) return o;
   ltCur.specFor = ltCur.specFor || {};
-  ltCur.specFor[id] = { adsets: ltCur.spec.adsets, ads: JSON.parse(JSON.stringify(ltCur.spec.ads || [])), off: new Set(ltCur.off) };
-  ltPaintPreview();
-};
+  const n = { adsets: ltCur.spec.adsets, ads: JSON.parse(JSON.stringify(ltCur.spec.ads || [])), off: new Set(ltCur.off) };
+  n.snap = ltSnap(n);
+  ltCur.specFor[id] = n;
+  return n;
+}
+const ltEff = id => !id ? null : id === ltCur.scope ? ltOwn(id) : ltOwnReal(id);
+const ltAdsOf = id => { const o = ltEff(id); return o ? o.ads : ((ltCur.spec || {}).ads || []); };
+const ltOffOf = id => { const o = ltEff(id); return o ? o.off : ltCur.off; };
 window.ltPvShared = async function (id) {
   if (!await ask({ title: 'Back to the shared ads?', danger: true, ok: 'Drop own ads', body: 'The changes made only for this cabinet are dropped; it gets the same ads as the others.' })) return;
   delete ltCur.specFor[id];
+  ltOwnEnsure(id);
   ltPaintPreview();
 };
 /* РЯДОК «AD SET»: апка, піксель і подія — там само, де їх вибирають у
@@ -780,8 +792,7 @@ window.ltPvToggle = function (k, on) {
   /* У вибраному кабінеті перемикач діє лише на нього: кабінет одразу
      отримує свою копію оголошень. */
   const sc = ltCur.scope;
-  if (sc && !ltOwn(sc)) { ltCur.specFor = ltCur.specFor || {}; ltCur.specFor[sc] = { adsets: ltCur.spec.adsets, ads: JSON.parse(JSON.stringify(ltCur.spec.ads || [])), off: new Set(ltCur.off) }; }
-  const off = sc ? ltOwn(sc).off : ltCur.off;
+  const off = sc ? ltOwnEnsure(sc).off : ltCur.off;
   if (on) off.delete(k); else off.add(k);
   ltPaintPreview();
 };
@@ -824,7 +835,7 @@ function ltPvCabRow(id) {
   const aid = (ltCur.appFor || {})[id];
   const app = aid ? ((ltCur.appNameFor || {})[id] || (((ltCur.appsOf || {})[id] || []).find(a => a.id === aid) || {}).name || 'app ' + aid) : '';
   const sub = ran ? ltCabStatus(id) : `${ltEsc(id)}${ltCur.hasApp ? ' · ' + (app ? ltEsc(app) : '<span class="lt-x-wa">no app</span>') : ''}`;
-  const dot = (ltOwn(id) ? '<span class="lt-x-dot is-ac" title="Own ads"></span>' : '') + (ran ? '' : `<span class="lt-x-dot ${ready ? 'is-ok' : 'is-wa'}"></span>`);
+  const dot = (ltOwnReal(id) ? '<span class="lt-x-dot is-ac" title="Own ads"></span>' : '') + (ran ? '' : `<span class="lt-x-dot ${ready ? 'is-ok' : 'is-wa'}"></span>`);
   return `<button type="button" class="lt-x-cab${ltCur.scope === id ? ' is-on' : ''}" onclick="ltPvScope('${id}')">
     <span class="lt-x-av" data-g="${ltEsc(geo.slice(0, 2))}">${ltEsc(geo.slice(0, 2))}</span>
     <span class="lt-x-cn"><b>${ltEsc(t.name || t.fbName || id)}</b><small>${sub}</small></span>${dot}</button>`;
@@ -854,10 +865,10 @@ function ltPvPane(ids) {
   if (node[0] === 'a') {
     const i = Number(node.slice(1)), d = ltAdsOf(sc)[i];
     if (!d) return '';
-    const own = ltOwn(sc), cn = sc ? ltEsc(ltCabT(sc).name || sc) : '';
-    const bar = !sc ? '' : own
-      ? `<div class="lt-x-own is-own"><span class="lt-x-dot is-ac"></span><span>Own ads of <b>${cn}</b> — changes here go only to this cabinet</span><span class="lt-x-sp"></span><button type="button" class="lt-md-btn" onclick="ltPvShared('${sc}')" ${dis}>Back to shared</button></div>`
-      : `<div class="lt-x-own"><span>Shared ads — a change here goes to <b>every cabinet</b></span><span class="lt-x-sp"></span><button type="button" class="lt-md-btn is-ac" onclick="ltPvOwn('${sc}')" ${dis}>Edit only for ${cn}</button></div>`;
+    const cn = sc ? ltEsc(ltCabT(sc).name || sc) : '';
+    const bar = !sc
+      ? `<div class="lt-x-own"><span>Editing <b>all cabinets</b> — pick a cabinet on the left to change only it</span></div>`
+      : `<div class="lt-x-own is-own"><span class="lt-x-dot is-ac"></span><span>Editing only <b>${cn}</b>${ltOwnReal(sc) ? ' · has its own changes' : ''}</span><span class="lt-x-sp"></span>${ltOwnReal(sc) ? `<button type="button" class="lt-md-btn" onclick="ltPvShared('${sc}')" ${dis}>Back to shared</button>` : ''}</div>`;
     return `${bar}${sc ? `<table class="lt-ct lt-x-one"><tbody>${ltMacroLine(sc)}</tbody></table>` : ''}
       ${ltAdCard(d, i, { off: ltOffOf(sc), toggle: 'ltPvToggle' })}`;
   }
@@ -898,6 +909,7 @@ function ltPaintPreview() {
   const ids = ltLaunchable();
   const ov = ltOverrides();
   if (ltCur.scope && !ids.includes(ltCur.scope)) ltCur.scope = '';
+  if (ltCur.scope) ltOwnEnsure(ltCur.scope);
   const nAds = ltAdsOf(ltCur.scope).length, nSets = (ltCur.spec.adsets || []).length;
   if (!ltCur.node || (ltCur.node[0] === 'a' && Number(ltCur.node.slice(1)) >= nAds) || (ltCur.node[0] === 's' && Number(ltCur.node.slice(1)) >= nSets))
     ltCur.node = ltCur.hasApp && nSets ? 's0' : 'c';
@@ -938,7 +950,7 @@ function ltPaintPreview() {
       </div>
       <div class="lt-x-col lt-x-pane">
         <div class="lt-x-ph"><b>${ltEsc(nodeName)}</b><span class="lt-x-mu">${ltCur.scope ? 'only for ' + ltEsc(ltCabT(ltCur.scope).name || ltCur.scope) : node[0] === 'a' ? 'this launch, every cabinet' : 'every cabinet'}</span>
-          <span class="lt-x-sp"></span>${node[0] === 'a' && !ltOwn(ltCur.scope) ? `<button type="button" class="lt-md-btn" onclick="ltPvSaveTpl()" ${dis} title="Keep these ad changes in the template too">Save to template</button>` : ''}</div>
+          <span class="lt-x-sp"></span>${node[0] === 'a' && !ltCur.scope ? `<button type="button" class="lt-md-btn" onclick="ltPvSaveTpl()" ${dis} title="Keep these ad changes in the template too">Save to template</button>` : ''}</div>
         <div class="lt-x-scroll">${(() => { ltW = ltOwn(ltCur.scope) || ltCur.spec; ltRepaintW = () => ltPaintPreview(); return ltPvPane(ids); })()}</div>
       </div>
     </div>
