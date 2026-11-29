@@ -65,7 +65,7 @@ ok('перевірка не запускає', await page.evaluate(() => __calls
 
 await page.evaluate(() => { ltCur.budget = '35'; ltCur.countries = 'kg, tj'; ltCur.name = 'NEW_KG'; });
 const pv = await page.evaluate(async () => { await ltPreview(); return document.querySelector('#lt-modal .lt-card').innerText; });
-ok('перед запуском — перегляд: кабінет і назва кампанії, кабінет із проблемою пропущено', /Preview · 1 campaign/i.test(pv) && /P-222/.test(pv) && /Skipped: 333/.test(pv), pv.slice(0, 400));
+ok('перед запуском — перегляд: кабінет і назва кампанії, кабінет із проблемою пропущено', /Cabinets · 1/i.test(pv) && /P-222/.test(pv) && /Skipped: 333/.test(pv), pv.slice(0, 400));
 await page.evaluate(() => ltLaunch());
 await page.waitForTimeout(300);
 const calls = await page.evaluate(() => __calls.filter(c => !c.check));
@@ -179,9 +179,9 @@ const dup = await page.evaluate(async () => {
   ltRes = { '222': { checks: [] } };
   await ltPreview();
   const names = ltCur.names['222'].slice();
-  const sel = document.querySelector('#lt-modal .lt-pv-page select');
+  const sel = document.querySelector('#lt-modal .lt-ct select');
   sel.value = '99'; sel.dispatchEvent(new Event('change'));
-  const inp = document.querySelectorAll('#lt-modal .lt-pv-row input')[1];
+  const inp = document.querySelectorAll('#lt-modal .lt-ct .lt-ct-name')[1];
   inp.value = 'My custom name'; inp.dispatchEvent(new Event('input'));
   await ltLaunch();
   return { names, calls: __calls.filter(c => !c.check).map(c => ({ n: c.name, p: c.page_id, k: c.overrides.ad_copies })) };
@@ -332,32 +332,48 @@ const ad = await page.evaluate(async () => {
     return J({ ok: true, mode: 'launch', complete: true, adsets: { made: 1, of: 1 }, ads: { made: 1, of: 1 }, problems: [] });
   };
   ltPkgs = ['com.totowwerr.ushhsa'];
+  ltAppGeo = { 'com.shared': 'TJ', 'com.totowwerr.ushhsa': 'TJ' };
   ltPaintList(); ltOpen(2); ltPick('222', true); ltPick('333', true);
   await ltCheck(); await ltPreview();
   await new Promise(r => setTimeout(r, 200));
   const auto = (ltCur.appsOf['333'] || []).map(a => a.name).join(',');
-  const rows = [...document.querySelectorAll('.lt-pv-adset')].map(x => x.innerText.replace(/\s+/g, ' '));
-  const opts = [...document.querySelectorAll('.lt-pv-app-sel')].map(x => [...x.options].map(o => o.text).join('|'));
-  ltAppFromList('222', '777');
-  const fromList = [ltCur.appFor['222'], ltCur.appStoreFor['222'], document.querySelector('.lt-pv-app-cur').innerText];
-  ltAppFromList('222', '');
+  const heads = [...document.querySelectorAll('.lt-ct th')].map(x => x.innerText.trim()).join('|');
+  const opts = [...document.querySelectorAll('.lt-ct-app')].map(x => [...x.options].map(o => o.text).join('|'));
+  // 333 без апки — не READY, у запуск не йде
+  ltCabApp('333', '');
+  const st333 = document.querySelectorAll('.lt-ct tbody tr')[1].innerText;
+  // вибір зі списку в рядку
+  ltCabApp('222', '777');
+  const fromList = [ltCur.appFor['222'], ltCur.appStoreFor['222']];
+  // група: обидва вибрані → подія
+  ltCabSelAll(true); ltCabGroup('event', 'COMPLETE_REGISTRATION');
+  const evs = [ltCur.eventFor['222'], ltCur.eventFor['333']];
+  // автопідбір за гео: 333 бачить Tower Crash (TJ)
+  await ltCabAuto();
+  const autoPick = ltCur.appNameFor['333'];
+  // пошук для 222 через «Search…»
+  ltCabApp('222', '__search');
   ltCur.appQ['222'] = 'chicken road'; await ltAppSearch('222');
   const hits = [...document.querySelectorAll('.lt-pv-app-hit')].map(x => x.innerText.replace(/\s+/g, ' '));
   ltAppPick('222', 0);
-  const after = [...document.querySelectorAll('.lt-pv-app-cur')].map(x => x.innerText);
-  ltCur.eventFor['222'] = 'COMPLETE_REGISTRATION';
+  // шаблон назв
+  ltCur.namePat = '{app} {geo} {n}'; ltCabNames();
+  const names = [ltCur.names['222'][0], ltCur.names['333'][0]];
   __calls.length = 0;
   await ltLaunch();
   const call = __calls.find(c => !c.check && c.target_account === '222') || {};
   const call3 = __calls.find(c => !c.check && c.target_account === '333') || {};
-  return { auto, opts, fromList, rows, hits, after, app: call.app_id, store: call.app_store_url, app3: call3.app_id, ev: call.overrides && call.overrides.event };
+  return { auto, heads, opts, st333, fromList, evs, autoPick, hits, names, app: call.app_id, store: call.app_store_url, app3: call3.app_id, ev: call.overrides && call.overrides.event };
 });
-ok('Preview: рядок Ad set — апка шаблону за замовчуванням і подія', ad.rows.length === 2 && /template’s app/.test(ad.rows[0]) && /purchase/i.test(ad.rows[0]), ad.rows);
+ok('таблиця кабінетів: колонки App, Event, Page, бюджет, назва, стан', /App/i.test(ad.heads) && /Event/i.test(ad.heads) && /Status/i.test(ad.heads), ad.heads);
 ok('кабінет без списку від Facebook — доступні апки знайдено за packages з вікна Apps', ad.auto === 'Tower Crash', ad.auto);
-ok('список доступних кабінету апок — з перевірки', ad.opts.length === 2 && /Tower Crash/.test(ad.opts[1]) && /Available to this cabinet \(2\)/.test(ad.opts[0]) && /Shared via bot/.test(ad.opts[0]), ad.opts);
-ok('вибір зі списку ставить апку з посиланням на магазин', ad.fromList[0] === '777' && /com\.shared/.test(ad.fromList[1]) && /Shared via bot/.test(ad.fromList[2]), ad.fromList);
-ok('пошук апки в Google Play показує знайдене', ad.hits.length === 1 && /Ch1cke N F0rtun E R0ad4/.test(ad.hits[0]) && /com\.chick\.road/.test(ad.hits[0]), ad.hits);
-ok('вибрана апка стає в усі кабінети запуску', ad.after.every(t => /Ch1cke/.test(t)) && ad.app3 === '888', ad);
-ok('запуск несе апку, її посилання на магазин і подію', ad.app === '888' && /com\.chick\.road/.test(ad.store || '') && ad.ev === 'COMPLETE_REGISTRATION', ad);
+ok('у рядку — апки, доступні саме цьому кабінету, і пошук', /Shared via bot/.test(ad.opts[0]) && /Search Google Play/.test(ad.opts[0]), ad.opts);
+ok('кабінет без апки позначено NO APP', /no app/i.test(ad.st333), ad.st333);
+ok('вибір зі списку ставить апку з посиланням на магазин', ad.fromList[0] === '777' && /com\.shared/.test(ad.fromList[1]), ad.fromList);
+ok('групова дія: подія для вибраних', ad.evs.every(e => e === 'COMPLETE_REGISTRATION'), ad.evs);
+ok('автопідбір за гео ставить апку гео кабінета', ad.autoPick === 'Tower Crash', ad.autoPick);
+ok('пошук апки в Google Play показує знайдене', ad.hits.length === 1 && /Ch1cke N F0rtun E R0ad4/.test(ad.hits[0]), ad.hits);
+ok('назви за шаблоном {app} {geo} {n}', ad.names[0] === 'Ch1cke N F0rtun E R0ad4 TJ 001' && ad.names[1] === 'Tower Crash TJ 002', ad.names);
+ok('запуск несе апку кабінета, її посилання й подію', ad.app === '888' && /com\.chick\.road/.test(ad.store || '') && ad.ev === 'COMPLETE_REGISTRATION' && ad.app3 === '555', ad);
 
 await done(browser, srv, errs);
