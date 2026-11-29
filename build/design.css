@@ -8070,8 +8070,15 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
 .rb-view.is-on button { color: #fff; }
 .rb-view-add { height: 28px; padding: 0 10px; border-radius: 8px; border: 1px dashed rgba(139,92,246,.45); color: #c4b5fd; font: 800 10px Inter, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
 .rb-view-add:hover { background: rgba(139,92,246,.12); color: #fff; }
-/* Таблиця — на всю ширину блока (у PNG — лише дані, .rb-shot) */
+/* Дані — компактно, як були; праворуч до краю блока — порожній
+   «стовпчик»-продовження рядків (шапка, смуги, Total). У PNG його немає. */
 #rb-table { width: 100%; }
+#rb-table th, #rb-table td { width: 1px; white-space: nowrap; }
+#rb-table tr::after { content: ''; display: table-cell; width: auto; background: inherit; border-bottom: 1px solid rgba(255,255,255,.05); }
+#rb-table thead tr::after { background: var(--surface-2); border-bottom: 1px solid var(--border); }
+body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0; z-index: 5; }
+#rb-table tfoot tr::after { background: var(--surface-2); position: sticky; bottom: 0; z-index: 6; border-bottom: 0; border-top: 1px solid rgba(6,182,212,.3); }
 #rb-table.rb-shot { width: auto; }
+#rb-table.rb-shot tr::after { display: none; }
 .rb-dates input, .rb-search input { background: transparent !important; border: 0 !important; padding: 0 !important; box-shadow: none !important; border-radius: 0 !important; height: auto !important; }
 .rb-dates input { width: 118px; }

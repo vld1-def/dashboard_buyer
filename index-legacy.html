@@ -17006,6 +17006,8 @@ function dcRenderWarn(unlinked) {
         <span class="gc-btn gc-set" data-act="set">Set</span>
       </div>` : `<div class="gc-foot">
         <span class="gc-btn" data-act="today">Today</span>
+        <span class="gc-btn" data-act="yday">Yesterday</span>
+        <span class="gc-btn" data-act="month">Month</span>
         <span class="gc-btn" data-act="clear">Clear</span>
       </div>`}`;
     calEl.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>{ calView.setMonth(calView.getMonth()+Number(b.dataset.nav)); renderCal(); });
@@ -17021,6 +17023,26 @@ function dcRenderWarn(unlinked) {
     }
     calEl.querySelectorAll('.gc-d').forEach(c=>c.onclick=()=>{ setVal(c.dataset.v); });
     calEl.querySelector('[data-act="today"]').onclick=()=>setVal(todayStr);
+    calEl.querySelector('[data-act="yday"]').onclick=()=>{ const d=new Date(); d.setDate(d.getDate()-1); setVal(fmtDate(d)); };
+    /* Month — поточний місяць. Якщо поле — половина пари «від–до» (два
+       поля дат в одному блоці), ставимо обидва: 1-ше число → сьогодні;
+       одиноке поле отримує 1-ше число місяця. */
+    calEl.querySelector('[data-act="month"]').onclick=()=>{
+      const n=new Date(), first=fmtDate(new Date(n.getFullYear(), n.getMonth(), 1));
+      let box=calInput?.parentElement, pair=null;
+      for(let i=0;i<4 && box;i++,box=box.parentElement){
+        const ds=[...box.querySelectorAll('input[type="date"]')];
+        if(ds.length===2){ pair=ds; break; } if(ds.length>2) break;
+      }
+      if(pair){
+        const other=pair[0]===calInput?pair[1]:pair[0];
+        const isFrom=pair[0]===calInput;
+        other.value=isFrom?todayStr:first;
+        other.dispatchEvent(new Event('input',{bubbles:true}));
+        other.dispatchEvent(new Event('change',{bubbles:true}));
+        setVal(isFrom?first:todayStr);
+      } else setVal(first);
+    };
     calEl.querySelector('[data-act="clear"]').onclick=()=>setVal('');
   }
   function setTimeVal(){ setVal(calDay+'T'+String(calH).padStart(2,'0')+':'+String(calM).padStart(2,'0')); }
