@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 29.11 23:54">
+  <meta name="build" content="build 30.11 00:27">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9649,7 +9649,7 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.11 23:54</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 30.11 00:27</div>
     </div>
   </aside>
 
@@ -44811,7 +44811,46 @@ function ltBox() {
   }
   return el;
 }
-window.ltClose = function () { const el = document.getElementById('lt-modal'); if (el) el.classList.add('hidden'); };
+/* ЧЕРНЕТКА ЗАПУСКУ: «коли закриваю вікно, щоб не витиралось все, а
+   зберігалось там, де я зупинився». Закрив — стан (кабінети, апки, назви,
+   правки оголошень, вибраний вузол, результати) лишається; знову відкрив
+   «Templates» чи цей шаблон — повертаєшся туди ж. Переживає й
+   перезавантаження сторінки (браузер, по команді). «Start over» — з нуля. */
+const ltDrafts = {};
+const LT_DRAFT = () => 'lt-draft:' + String(typeof currentTeam !== 'undefined' ? currentTeam : '');
+const ltSer = v => JSON.stringify(v, (k, x) => x instanceof Set ? { __set: [...x] } : (k === 'r' ? undefined : x));
+const ltDeser = t => JSON.parse(t, (k, x) => x && typeof x === 'object' && Array.isArray(x.__set) ? new Set(x.__set) : x);
+let ltAtList = true;
+function ltDraftSave() {
+  if (!ltCur || !ltCur.r || ltBusy) return;
+  const d = { id: ltCur.r.id, cur: ltSer(ltCur), res: ltSer(ltRes || {}) };
+  ltDrafts[d.id] = d;
+  try { localStorage.setItem(LT_DRAFT(), JSON.stringify({ ...d, list: ltAtList })); } catch (e) { /* немає місця — лишається в пам'яті */ }
+}
+function ltDraftGet(id) {
+  if (ltDrafts[id]) return ltDrafts[id];
+  try { const d = JSON.parse(localStorage.getItem(LT_DRAFT()) || 'null'); return d && d.id === id ? d : null; } catch (e) { return null; }
+}
+function ltDraftLoad(id) {
+  const r = ltRows.find(x => x.id === id), d = ltDraftGet(id);
+  if (!r || !d) return false;
+  try { ltCur = ltDeser(d.cur); ltRes = ltDeser(d.res) || {}; } catch (e) { return false; }
+  ltCur.r = r;
+  Object.values(ltRes).forEach(x => { if (x && x.busy) delete x.busy; (x && x.runs || []).forEach(q => { if (q.busy) { q.busy = false; q.ok = false; q.error = 'stopped — the window was closed'; } }); });
+  ltAtList = false;
+  if (ltCur.view === 'preview') ltPaintPreview(); else ltPaintLaunch();
+  return true;
+}
+window.ltStartOver = async function () {
+  if (!ltCur || !ltCur.r) return;
+  if (!await ask({ title: 'Start over?', danger: true, ok: 'Start over', body: 'Picked cabinets, apps, names and ad changes of this launch are dropped.' })) return;
+  const id = ltCur.r.id;
+  delete ltDrafts[id];
+  try { localStorage.removeItem(LT_DRAFT()); } catch (e) {}
+  ltOpen(id, true);
+};
+window.addEventListener('beforeunload', () => { try { if (document.getElementById('lt-modal')) ltDraftSave(); } catch (e) {} });
+window.ltClose = function () { ltDraftSave(); const el = document.getElementById('lt-modal'); if (el) el.classList.add('hidden'); };
 
 window.ltPanel = async function () {
   const el = ltBox();
@@ -44819,10 +44858,17 @@ window.ltPanel = async function () {
   ltCur = null;
   el.querySelector('.lt-card').innerHTML = '<div class="lt-empty">Loading templates…</div>';
   const err = await ltLoad();
+  /* Там, де зупинився: останній відкритий шаблон, якщо вікно закрили не
+     зі списку. */
+  let last = null;
+  try { last = JSON.parse(localStorage.getItem(LT_DRAFT()) || 'null'); } catch (e) {}
+  if (!err && last && !last.list && ltDraftLoad(last.id)) return;
   ltPaintList(err);
 };
 
 function ltPaintList(err) {
+  if (ltCur && ltCur.r) { ltAtList = true; ltDraftSave(); }
+  ltAtList = true;
   const card = ltBox().querySelector('.lt-card');
   card.classList.remove('is-wide');
   const head = `<div class="lt-head"><div><h3>Launch templates</h3>
@@ -44893,8 +44939,10 @@ function ltTargets() {
     .filter(t => t.id);
 }
 
-window.ltOpen = function (id) {
+window.ltOpen = function (id, fresh) {
   const r = ltRows.find(x => x.id === id); if (!r) return;
+  if (!fresh && ltDraftLoad(id)) return;
+  ltAtList = false;
   const s = ltSummary(r.spec || {});
   /* «я налаштував назву кампанії, а в превʼю підтягується назва
      шаблону». Назва кампанії — з шаблону (Campaign name), а не його ім'я. */
@@ -44906,6 +44954,7 @@ window.ltOpen = function (id) {
 };
 
 function ltPaintLaunch() {
+  ltCur.view = 'launch'; ltAtList = false;
   const card = ltBox().querySelector('.lt-card');
   card.classList.remove('is-wide');
   const { r, s } = ltCur;
@@ -44948,6 +44997,7 @@ function ltPaintLaunch() {
       <p>${s.sets} ad set${s.sets === 1 ? '' : 's'} · ${s.ads} ad${s.ads === 1 ? '' : 's'}${s.budget ? ' · ' + ltEsc(s.budget) + '/day' : ''}${s.cur ? ' · ' + ltEsc(s.cur) : ''} · the <b>campaign</b> is created paused, ad sets and ads on</p></div>
       <div class="lt-head-r">
         <button type="button" class="lt-x" onclick="ltClose()" title="Close (Esc)" ${ltBusy ? 'disabled' : ''}>×</button>
+        <button type="button" class="lt-md-btn" onclick="ltStartOver()" ${ltBusy ? 'disabled' : ''} title="Drop this launch’s settings and start from the template">Start over</button>
         <input class="lt-search" placeholder="Search cabinet…" value="${ltEsc(ltCur.q)}" oninput="ltCur.q=this.value;ltPaintLaunch();document.querySelector('.lt-search').focus();document.querySelector('.lt-search').setSelectionRange(this.value.length,this.value.length)">
       </div></div>
     <div class="lt-form">
@@ -45002,7 +45052,7 @@ function ltOverrides() {
 
 /* Попередження запуску, які треба бачити, а не шукати в підказці:
    мови не пішли, Instagram вимкнено, заготовка замість креатива. */
-const ltLoud = ws => (ws || []).filter(w => /WITHOUT languages|Instagram placements|placeholder|existing (post|creative)/.test(String(w)));
+const ltLoud = ws => (ws || []).filter(w => /WITHOUT languages|YOUR creative was refused|Instagram placements|placeholder|existing (post|creative)/.test(String(w)));
 
 window.ltCheck = async function () {
   if (ltBusy) return;
@@ -45265,7 +45315,8 @@ function ltCabStatus(id) {
     const ok = x.runs.filter(q => q.ok).length;
     const tip = x.runs.map(q => q.ok ? ((q.j.problems || []).concat(ltLoud(q.j.warnings)).join('\n') || 'ok') : q.error).join('\n');
     const ads = x.runs.filter(q => q.ok && q.j.ads).reduce((a, q) => [a[0] + q.j.ads.made, a[1] + q.j.ads.of], [0, 0]);
-    const st = ok !== x.runs.length || (ads[1] && !ads[0]) ? 'is-fail' : ads[0] < ads[1] ? 'is-warn' : 'is-ok';
+    const loud = x.runs.some(q => q.ok && ltLoud((q.j || {}).warnings).length);
+    const st = ok !== x.runs.length || (ads[1] && !ads[0]) ? 'is-fail' : ads[0] < ads[1] || loud ? 'is-warn' : 'is-ok';
     return `<span class="lt-st ${st}" title="${ltEsc(tip)}">${ok}/${x.runs.length} launched${ads[1] ? ' · ' + ads[0] + '/' + ads[1] + ' ads' : ''}</span>`;
   }
   if (!ltCabReady(id)) return '<span class="lt-st is-warn">no app</span>';
@@ -45596,6 +45647,7 @@ function ltPvPane(ids) {
   </div><table class="lt-ct lt-x-one"><tbody>${ltMacroLine(id)}</tbody></table>`;
 }
 function ltPaintPreview() {
+  ltCur.view = 'preview'; ltAtList = false;
   const card = ltBox().querySelector('.lt-card');
   card.classList.add('is-wide');
   const { r, s } = ltCur;
@@ -45626,6 +45678,7 @@ function ltPaintPreview() {
       <div class="lt-x-crumb"><span>${ltEsc(r.name)}</span><i>›</i>${node !== 'c' ? '<span>Campaign</span><i>›</i>' : ''}<b>${ltEsc(nodeName)}</b></div>
       <label class="lt-x-to"><span>Apply to</span><select class="lt-ed-in" onchange="ltPvScope(this.value)" ${dis}>
         <option value="">All cabinets (${ids.length})</option>${ids.map(id => `<option value="${id}"${ltCur.scope === id ? ' selected' : ''}>${ltEsc(ltCabT(id).name || id)}</option>`).join('')}</select></label>
+      <button type="button" class="lt-md-btn" onclick="ltStartOver()" ${dis} title="Drop this launch’s settings and start from the template">Start over</button>
       <div class="lt-head-r"><button type="button" class="lt-x" onclick="ltClose()" title="Close (Esc)" ${dis}>×</button></div></div>
     <div class="lt-pv lt-x-body">
       <div class="lt-x-col lt-x-cabs">
@@ -46117,7 +46170,7 @@ function ltMediaBlock(d, i, total) {
 window.__ltTab = window.__ltTab || {};
 window.__ltOne = window.__ltOne || {};
 const LT_CTA_TXT = c => c.replace(/_/g, ' ').toLowerCase().replace(/^./, x => x.toUpperCase());
-function ltFlag(n) {
+function ltLangFlag(n) {
   const cc = String(n || '').split(/[_-]/)[1] || '';
   return /^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map(c => 127397 + c.charCodeAt(0))) : '🌐';
 }
@@ -46210,7 +46263,7 @@ function ltCreoBlock(d, i, total) {
         li: `value="${ltEsc(m.link || '')}" oninput="ltMd(${i}).link=this.value.trim()"` };
   const ut = d.url_tags !== undefined && d.url_tags !== null ? String(d.url_tags) : String((d.creative || {}).url_tags || '');
   const tabs = lang ? `<div class="lt-cr-tabs">${langs.map((o, j) => `<button type="button" class="lt-cr-tab${j === k ? ' is-on' : ''}" onclick="__ltTab[${i}]=${j};ltRepaintW()">
-        <span class="lt-cr-fl">${ltFlag(o.n)}</span><span class="lt-lang-n">${ltEsc(o.n)}</span>${o.def ? '<em>default</em>' : ''}${lm[o.n] ? '<i class="lt-cr-dot" title="own video"></i>' : ''}</button>`).join('')}
+        <span class="lt-cr-fl">${ltLangFlag(o.n)}</span><span class="lt-lang-n">${ltEsc(o.n)}</span>${o.def ? '<em>default</em>' : ''}${lm[o.n] ? '<i class="lt-cr-dot" title="own video"></i>' : ''}</button>`).join('')}
       <span class="lt-cr-sp"></span>
       <label class="lt-cr-sw"><input type="checkbox" ${one ? 'checked' : ''} onchange="ltCreoOne(${i}, this.checked)"><i></i>One video for all languages</label></div>` : '';
   return `<div class="lt-cr lt-md">

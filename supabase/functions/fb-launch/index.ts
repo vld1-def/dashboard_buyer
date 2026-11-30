@@ -61,7 +61,7 @@ const CORS = {
 };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-const FN_VERSION = '2026-11-30.2';
+const FN_VERSION = '2026-11-30.3';
 const DEADLINE_MS = 120_000;
 const MAX_ADSETS = 20;
 const MAX_ADS = 60;
@@ -1028,6 +1028,26 @@ Deno.serve(async (req) => {
             cr.object_story_spec.link_data.image_hash = phHash;
           }
         }
+        /* ПРІЛКИ: «налаштував у превʼю креативи, а запустило інший — той, що
+           в шаблоні». Facebook відкидав наш креатив («Object Store URL does
+           not match promoted object»): посилання кнопки — з редактора (або
+           старої апки шаблону), а адсет рекламує вже іншу апку. Тож для
+           адсета з апкою посилання креатива = посилання на магазин цієї
+           апки, а кнопка є завжди. */
+        { const aSet = adsets.find(x => String(x.id) === String(ad.adset_id));
+          const store = String(aSet?.promoted_object?.object_store_url || '');
+          if (store && !cr.creative_id && !cr.object_story_id) {
+            const o = cr.object_story_spec;
+            const fixCta = (x: Json) => { x.call_to_action = { type: String(x.call_to_action?.type || 'INSTALL_MOBILE_APP'),
+              value: { ...(x.call_to_action?.value || {}), link: store } }; };
+            if (o?.video_data) fixCta(o.video_data);
+            if (o?.link_data) { o.link_data.link = store; fixCta(o.link_data); }
+            const af = cr.asset_feed_spec;
+            if (af) {
+              (af.link_urls || []).forEach((u: Json) => { u.website_url = store; });
+              if (!(af.call_to_action_types || []).length) af.call_to_action_types = ['INSTALL_MOBILE_APP'];
+            }
+          } }
         /* {acc} і {pixel} у URL-параметрах — ID цього кабінета й піксель
            адсета (вже підмінений на піксель кабінета, якщо треба). */
         /* «для пва шаблонів треба»: у PWA макроси пишуть і просто в посилання
@@ -1152,6 +1172,12 @@ Deno.serve(async (req) => {
         if (ad.cands.some((c: Json) => c.__lang) && !(ad.cands[done] && ad.cands[done].__lang)) {
           const why = tried.find(t => t.startsWith('languages creative:')) || '';
           warns.push(label + ': made WITHOUT languages — ' + (why.replace(/^languages creative:\s*/, '').slice(0, 220) || 'the languages creative was refused'));
+        }
+        /* Свій креатив (з превʼю) відхилено, а оголошення пішло з іншим —
+           кажемо вголос, а не мовчки ставимо креатив шаблону. */
+        if (ad.cands.some((c: Json) => c.__media) && !(ad.cands[done] && ad.cands[done].__media)) {
+          const why = tried.find(t => /^your /.test(t)) || '';
+          warns.push(label + ': YOUR creative was refused, the template’s one is used — ' + (why.replace(/^your \w+:\s*/, '').slice(0, 220) || 'refused'));
         }
       }
       continue;

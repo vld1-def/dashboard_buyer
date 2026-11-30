@@ -48,7 +48,7 @@ const list = await page.evaluate(() => document.querySelector('#lt-modal .lt-lis
 ok('список шаблонів: назва, структура, бюджет, гео', /KG Melbet standard/.test(list) && /1 ad set · 1 ad/.test(list)
   && /\$20\/day/.test(list) && /launched 2×/.test(list), list);
 
-await page.evaluate(() => ltOpen(1));
+await page.evaluate(() => ltOpen(1, true));
 const cabs = await page.evaluate(() => [...document.querySelectorAll('.lt-cab-row')].map(x => x.innerText.replace(/\s+/g, ' ')));
 ok('лише живі кабінети (забанений відсутній)', cabs.length === 3 && !cabs.some(x => /Dead/.test(x)), cabs);
 ok('кабінет в іншій валюті позначено', cabs.some(x => /P-555/.test(x) && /other currency/.test(x)), cabs);
@@ -180,7 +180,7 @@ ok('текст мови правиться й зберігається в шаб
 /* Дублікати кампаній з нумерацією, вибір Сторінки, копії оголошень. */
 const dup = await page.evaluate(async () => {
   __calls.length = 0;
-  ltPaintList(); ltOpen(1);
+  ltPaintList(); ltOpen(1, true);
   ltCur.picked = new Set(['222', '555']); ltCur.name = 'MPlayA-KG-22/11 001'; ltCur.camps = 3; ltCur.adCopies = 2;
   ltCur.pagesOf = { '222': [{ id: '88', name: 'Page A' }, { id: '99', name: 'Page B' }] }; ltCur.pageFor = { '222': '88' };
   ltRes = { '222': { checks: [] } };
@@ -211,7 +211,7 @@ const more = await page.evaluate(async () => {
   const saved = __upd[0].spec;
   // перегляд
   window.__upd = [];
-  ltOpen(1); ltCur.picked = new Set(['222']); ltCur.pagesOf = { '222': [] }; ltRes = { '222': { checks: [] } };
+  ltOpen(1, true); ltCur.picked = new Set(['222']); ltCur.pagesOf = { '222': [] }; ltRes = { '222': { checks: [] } };
   await ltPreview();
   const cards = document.querySelectorAll('#lt-modal .lt-pv .lt-tree-ad').length;
   document.querySelector('#lt-modal .lt-pv .lt-tree-ad').click();
@@ -234,7 +234,7 @@ const own = await page.evaluate(async () => {
   __calls.length = 0;
   ltRows[0].spec.ads = [{ id: 'a1', name: 'KG_1', adset_id: 's1', creative: { effective_object_story_id: '77_88' } },
                         { id: 'a2', name: 'KG_2', adset_id: 's1', creative: { effective_object_story_id: '77_89' } }];
-  ltOpen(1); ltCur.picked = new Set(['222', '333']); ltCur.pagesOf = { '222': [], '333': [] }; ltRes = { '222': { checks: [] }, '333': { checks: [] } };
+  ltOpen(1, true); ltCur.picked = new Set(['222', '333']); ltCur.pagesOf = { '222': [], '333': [] }; ltRes = { '222': { checks: [] }, '333': { checks: [] } };
   await ltPreview();
   ltPvScope('333'); ltPvNode('a0');
   const sharedNote = document.querySelector('#lt-modal .lt-x-own').innerText;
@@ -256,6 +256,26 @@ ok('вибрав кабінет — одразу правиш лише його,
 ok('кабінет, де нічого не міняли, бере свіжі спільні правки', own.follow === 'KG_1,Shared edit', own.follow);
 ok('свої оголошення кабінета: правка й вимкнення лише в ньому, інші — як були', own.sharedName === 'KG_1' && own.s222.join() === 'KG_1,KG_2'
   && own.s333.join() === 'Only in 333' && /own changes/.test(own.ownNote), own);
+
+/* Чернетка: «коли закриваю вікно — щоб не витиралось, а зберігалось там, де зупинився». */
+const dr = await page.evaluate(async () => {
+  ltOpen(1, true); ltCur.picked = new Set(['222']); ltCur.pagesOf = { '222': [] }; ltRes = { '222': { checks: [] } };
+  await ltPreview();
+  ltPvScope('222'); ltPvNode('a0');
+  ltCur.names['222'][0] = 'Kept name';
+  ltClose();
+  await ltPanel();
+  const back = { view: ltCur && ltCur.view, scope: ltCur && ltCur.scope, name: ltCur && ltCur.names['222'][0], pv: !!document.querySelector('#lt-modal .lt-x-body') };
+  ltPaintList();
+  ltOpen(1);
+  const again = ltCur.names['222'][0];
+  window.ask = async () => true;
+  await ltStartOver();
+  const fresh = !ltCur.picked.size;
+  return { back, again, fresh };
+});
+ok('закрив і відкрив — те саме вікно, кабінет і правки на місці', dr.back.view === 'preview' && dr.back.pv && dr.back.scope === '222' && dr.back.name === 'Kept name', dr.back);
+ok('з шаблону знову — чернетка; «Start over» — з нуля', dr.again === 'Kept name' && dr.fresh, dr);
 
 /* Бібліотека креативів: завантаження саме лягає в бібліотеку, вибір з
    неї ставить креатив на оголошення або на окрему мову. */
@@ -323,7 +343,7 @@ const gd = await page.evaluate(async () => {
   try { _driveKey = window._driveKey; _driveTreeMemo = null; } catch (e) {}
   lcDrive = null; lcSrc = 'drive';
   ltRows[0].spec.ads = [{ id: 'a1', name: 'KG_1', adset_id: 's1', creative: {} }];
-  ltOpen(1); ltCur.picked = new Set(['222']); ltCur.pagesOf = { '222': [] }; ltRes = { '222': { checks: [] } };
+  ltOpen(1, true); ltCur.picked = new Set(['222']); ltCur.pagesOf = { '222': [] }; ltRes = { '222': { checks: [] } };
   await ltPreview();
   lcPickFor(0, '');
   await new Promise(r => setTimeout(r, 150));
@@ -369,7 +389,7 @@ const ad = await page.evaluate(async () => {
   };
   ltPkgs = ['com.totowwerr.ushhsa'];
   ltAppGeo = { 'com.shared': 'TJ', 'com.totowwerr.ushhsa': 'TJ' };
-  ltPaintList(); ltOpen(2); ltPick('222', true); ltPick('333', true);
+  ltPaintList(); ltOpen(2, true); ltPick('222', true); ltPick('333', true);
   await ltCheck(); await ltPreview();
   await new Promise(r => setTimeout(r, 200));
   const auto = (ltCur.appsOf['333'] || []).map(a => a.name).join(',');
