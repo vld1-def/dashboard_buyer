@@ -95,6 +95,27 @@ ok('шкала секунд не налазить (хук 64 с — до 13 пі
 ok('хук обрізається: ручки на краях, шматок 20–23 с, старт рахується від шматка', ui.cut.hd === 2 && /20\.0–23\.0 s/.test(ui.cut.txt) && /of 3\.0/.test(ui.cut.max), ui.cut);
 ok('зелений фон — повзунки сили й країв', ui.sl === 3, ui.sl);
 ok('після Done у рядку видно старт і фон', /video from 1\.6 s/.test(ui.chip) && /no green/.test(ui.chip), ui.chip);
+const shr = await page.evaluate(async () => {
+  window.myUid = 'me';
+  const ups = [], copies = [];
+  const rows = [{ id: 7, kind: 'video', path: 'T/uq/hook/a.mp4', name: 'mine.mp4', created_by: 'me', shared: false },
+                { id: 8, kind: 'video', path: 'shared/uq/hook/b.mp4', name: 'theirs.mp4', created_by: 'other', shared: true }];
+  let asked = '';
+  sb.from = () => { const q = { select: () => q, eq: (k, v) => { asked += k + '=' + v + ';'; return q; }, order: () => q,
+    limit: async () => ({ data: rows, error: null }), update: u => ({ eq: async () => { ups.push(u); return { error: null }; } }) }; return q; };
+  sb.storage = { from: () => ({ createSignedUrls: async ps => ({ data: ps.map(p => ({ path: p, signedUrl: 'about:blank#' + p })) }),
+    copy: async (a, b) => { copies.push([a, b]); return { error: null }; } }) };
+  await uqLibOpen('hook');
+  const tiles = [...document.querySelectorAll('#uq-lib .lc-tile')].map(x => x.innerText.replace(/\s+/g, ' '));
+  const dels = document.querySelectorAll('#uq-lib .uq-lib-del').length;
+  await uqLibShare(7);
+  const after = document.querySelector('#uq-lib .uq-lib-share').innerText;
+  uqLibClose();
+  return { asked, tiles, dels, ups, copies, after };
+});
+ok('бібліотека: не фільтрує по команді — видно своє і спільне всіх баєрів', !/team_name/.test(shr.asked) && shr.tiles.length === 2, shr);
+ok('чуже спільне — з міткою Shared, без видалення; своє — кнопка Share', /Share/.test(shr.tiles[0]) && /Shared/.test(shr.tiles[1]) && shr.dels === 1, shr.tiles);
+ok('Share: файл копіюється в shared/…, рядок shared = true', shr.copies[0] && shr.copies[0][1] === 'shared/uq/hook/a.mp4' && shr.ups[0].shared === true && shr.ups[0].path === 'shared/uq/hook/a.mp4' && /✓ Shared/.test(shr.after), shr);
 const none = await page.evaluate(() => {
   const sel = document.getElementById('uq-strength');
   const opts = [...sel.options].map(o => o.value);

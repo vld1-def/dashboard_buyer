@@ -230,8 +230,9 @@ window.uqLibOpen = async function (role, target) {
   const card = el.querySelector('.uq-lib-card');
   card.innerHTML = '<div class="lt-empty">Loading the library…</div>';
   try {
-    const { data, error } = await sb.from('uq_clips').select('*').eq('team_name', currentTeam).eq('role', role)
-      .order('created_at', { ascending: false }).limit(200);
+    /* Своє (будь-якої команди не видно — RLS) + спільне для всіх баєрів. */
+    const { data, error } = await sb.from('uq_clips').select('*').eq('role', role)
+      .order('created_at', { ascending: false }).limit(300);
     if (error) throw new Error(/uq_clips/.test(error.message) ? 'the library is not set up — run UQ_CLIPS.sql' : error.message);
     uqLibRows = data || [];
     const paths = uqLibRows.map(r => r.path).filter(p => !uqLibUrls[p]);
@@ -259,7 +260,9 @@ function uqLibPaint() {
           ? `<video src="${uqEsc(u)}#t=0.5" muted preload="metadata" playsinline></video>`
           : `<img src="${uqEsc(u)}" alt="" loading="lazy" class="${uqLibRole === 'overlay' ? 'is-contain' : ''}">`}
           <span class="lc-kind">${r.kind === 'video' ? '▶ video' : 'image'}</span>
-          <button type="button" class="lc-eye uq-lib-del" title="Delete from the library" onclick="event.stopPropagation();uqLibDel(${Number(r.id)})">×</button></div>
+          ${uqMine(r) ? `<button type="button" class="lc-eye uq-lib-del" title="Delete from the library" onclick="event.stopPropagation();uqLibDel(${Number(r.id)})">×</button>` : ''}
+          ${uqMine(r) ? `<button type="button" class="uq-lib-share${r.shared ? ' is-on' : ''}" title="${r.shared ? 'Shared with every buyer — click to make it yours only' : 'Share with every buyer'}" onclick="event.stopPropagation();uqLibShare(${Number(r.id)})">${r.shared ? '✓ Shared' : 'Share'}</button>`
+            : '<span class="uq-lib-share is-from">Shared</span>'}</div>
         <div class="lc-meta"><div class="lc-name" title="${uqEsc(r.name || '')}">${uqEsc(r.name || r.path.split('/').pop())}</div></div></div>`;
     }).join('') || '<div class="lt-empty">Nothing here yet — upload a file.</div>'}</div>`;
 }
@@ -267,6 +270,41 @@ window.uqLibUpload = async function (input) {
   const files = [...(input.files || [])]; input.value = '';
   for (const f of files) { try { await uqLibSave(uqLibRole, f); } catch (e) { toast('Not uploaded: ' + f.name + ' — ' + e.message, 'error'); } }
   uqLibOpen(uqLibRole);
+};
+/* «бібліотеку хуків — щоб можна було додавати в загальний доступ, щоб
+   всім баєрам було видно». Share: файл копіюється в спільну теку
+   сховища (shared/…, читають усі), рядок отримує shared = true. Unshare —
+   лише прапорець (файл лишається, але рядок бачиш тільки ти). */
+const uqMine = r => !r.created_by || !window.myUid || r.created_by === window.myUid;
+window.uqLibShare = async function (id) {
+  const rows = (uqLibRows || []).concat(uqFxLib || []);
+  const r = rows.find(x => x.id === id); if (!r) return;
+  const step = toastStep();
+  try {
+    if (!r.shared) {
+      step.say('Sharing ' + (r.name || 'file') + '…');
+      let path = r.path;
+      if (!/^shared\//.test(path)) {
+        const to = 'shared/' + path.split('/').slice(1).join('/');
+        const { error } = await sb.storage.from('launch-media').copy(path, to);
+        if (error && !/exists/i.test(error.message)) throw new Error(error.message);
+        path = to;
+      }
+      const { error: e2 } = await sb.from('uq_clips').update({ shared: true, path }).eq('id', id);
+      if (e2) throw new Error(e2.message);
+      rows.forEach(x => { if (x.id === id) { x.shared = true; x.path = path; } });
+      step.done('Shared — every buyer sees it in the library', 'ok');
+    } else {
+      const { error } = await sb.from('uq_clips').update({ shared: false }).eq('id', id);
+      if (error) throw new Error(error.message);
+      rows.forEach(x => { if (x.id === id) x.shared = false; });
+      step.done('Now only yours', 'ok');
+    }
+  } catch (e) { step.done('Not shared: ' + e.message, 'error'); }
+  if (document.querySelector('#uq-lib:not(.hidden)')) uqLibPaint();
+  if (document.querySelector("#uq-fx:not(.hidden)") && uqFxLib) { const pr = uqFxLib.map(x => x.path).filter(p => !uqLibUrls[p]);
+    if (pr.length) { const { data: sg } = await sb.storage.from('launch-media').createSignedUrls(pr, 3600); (sg || []).forEach(x => { if (x && x.path && x.signedUrl) uqLibUrls[x.path] = x.signedUrl; }); }
+    uqFxPaint(); }
 };
 window.uqLibDel = async function (id) {
   const r = uqLibRows.find(x => x.id === id); if (!r) return;
@@ -619,8 +657,8 @@ let uqFxLib = null;
 async function uqFxLibLoad(force) {
   if (uqFxLib && !force) return;
   try {
-    const { data, error } = await sb.from('uq_clips').select('*').eq('team_name', currentTeam).eq('role', 'hook')
-      .order('created_at', { ascending: false }).limit(60);
+    const { data, error } = await sb.from('uq_clips').select('*').eq('role', 'hook')
+      .order('created_at', { ascending: false }).limit(120);
     if (error) throw error;
     uqFxLib = (data || []).filter(r => r.kind === 'video');
     const paths = uqFxLib.map(r => r.path).filter(p => !uqLibUrls[p]);
@@ -679,7 +717,8 @@ function uqFxPaint() {
       <div class="uq-fx-lib">
         <div class="uq-fx-h">Hooks${lib ? ' · ' + lib.length : ''}<span class="sp"></span><label class="lt-md-btn">+ Upload<input type="file" accept="video/*" hidden onchange="uqFxPick(this)"></label></div>
         <div class="uq-fx-tiles">${lib === null ? '<em>loading…</em>' : lib.length ? lib.map(r => `<button type="button" class="uq-fx-tile${fx && fx.name === r.name ? ' on' : ''}" onclick="uqFxFromLib(${Number(r.id)})" title="${uqEsc(r.name || '')}">
-            <video src="${uqEsc(uqLibUrls[r.path] || '')}#t=0.6" muted preload="metadata" playsinline></video><span>${uqEsc((r.name || '').replace(/\.\w+$/, ''))}</span></button>`).join('')
+            <video src="${uqEsc(uqLibUrls[r.path] || '')}#t=0.6" muted preload="metadata" playsinline></video><span>${uqEsc((r.name || '').replace(/\.\w+$/, ''))}</span>
+            ${uqMine(r) ? `<i class="uq-lib-share${r.shared ? ' is-on' : ''}" title="${r.shared ? 'Shared with every buyer — click to make it yours only' : 'Share with every buyer'}" onclick="event.stopPropagation();uqLibShare(${Number(r.id)})">${r.shared ? '✓ Shared' : 'Share'}</i>` : '<i class="uq-lib-share is-from">Shared</i>'}</button>`).join('')
           : '<em>No hooks yet — upload a video (snow, flash, glitch…). It stays in the library.</em>'}</div>
       </div>
       <div class="uq-fx-pv">
