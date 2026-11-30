@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 30.11 21:28">
+  <meta name="build" content="build 30.11 21:31">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9518,6 +9518,9 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
 .lt-cabc-meta i.is-idle{background:rgba(245,158,11,.12);color:#fbbf24}
 .lt-cabc .lt-st{margin-left:auto}
 .lt-cabc .lt-checks{margin:0 12px 10px;padding-top:8px;border-top:1px solid rgba(255,255,255,.07)}
+.lt-cabc-meta i.is-tz{background:rgba(56,189,248,.12);color:#9bdcff}
+.lt-cabc-meta i.is-notz{background:rgba(245,158,11,.1);color:#fbbf24}
+.lt-cabc-meta{flex-wrap:nowrap;overflow:hidden}
   </style>
   <link rel="stylesheet" href="tw.css?v=78b84dcb27">
 </head>
@@ -9778,7 +9781,7 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 30.11 21:28</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 30.11 21:31</div>
     </div>
   </aside>
 
@@ -45072,11 +45075,19 @@ window.ltDelete = async function (id) {
 };
 
 /* ── 3. запуск: кабінети, перевірка, запуск ── */
+/* Часовий пояс кабінета коротко: «Bishkek +6». */
+function ltTz(tz) {
+  if (!tz) return '';
+  let off = '';
+  try { off = (new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'shortOffset' }).formatToParts(new Date())
+    .find(p => p.type === 'timeZoneName') || {}).value || ''; } catch (e) {}
+  return String(tz).split('/').pop().replace(/_/g, ' ') + (off ? ' ' + (off.replace(/^GMT/, '') || '±0') : '');
+}
 function ltTargets() {
   const all = (typeof cabAll !== 'undefined' && Array.isArray(cabAll)) ? cabAll : [];
   return all.filter(c => c && c.fb && (typeof CAB_LIVE !== 'function' || CAB_LIVE(c)))
     .map(c => ({ id: ltNum(c.id), name: (c.row && (c.row.profile || c.row.provider_name)) || c.fb.name || '',
-                 fbName: c.fb.name || '', cur: c.fb.currency || '', state: c.state || '' }))
+                 fbName: c.fb.name || '', cur: c.fb.currency || '', state: c.state || '', tz: c.fb.timezone_name || '' }))
     .filter(t => t.id);
 }
 
@@ -45167,7 +45178,7 @@ function ltPaintLaunch() {
           <span class="lt-cabc-main">
             <span class="lt-cab-name">${ltEsc(t.name || t.fbName || t.id)}</span>
             <span class="lt-cab-id">${ltEsc(t.id)}</span>
-            <span class="lt-cabc-meta">${t.cur ? `<i>${ltEsc(t.cur)}</i>` : ''}${t.state ? `<i class="is-${ltEsc(t.state)}">${ltEsc(t.state)}</i>` : ''}${t.fbName && t.fbName !== t.name ? `<i title="${ltEsc(t.fbName)}">${ltEsc(t.fbName)}</i>` : ''}</span>
+            <span class="lt-cabc-meta">${t.cur ? `<i>${ltEsc(t.cur)}</i>` : ''}${t.state ? `<i class="is-${ltEsc(t.state)}">${ltEsc(t.state)}</i>` : ''}${t.tz ? `<i class="is-tz" title="Cabinet timezone: ${ltEsc(t.tz)}">${ltEsc(ltTz(t.tz))}</i>` : '<i class="is-notz" title="Facebook has not sent this cabinet a timezone — press Sync now">no timezone</i>'}</span>
           </span>
           ${curWarn(t) ? '<span class="lt-st is-fail" title="Budgets are numbers in the cabinet’s currency">other currency</span>' : badge(t.id)}</label>
         ${ltCur.picked.has(t.id) ? detail(t.id) : ''}

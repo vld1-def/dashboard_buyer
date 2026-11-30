@@ -238,11 +238,19 @@ window.ltDelete = async function (id) {
 };
 
 /* ── 3. запуск: кабінети, перевірка, запуск ── */
+/* Часовий пояс кабінета коротко: «Bishkek +6». */
+function ltTz(tz) {
+  if (!tz) return '';
+  let off = '';
+  try { off = (new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'shortOffset' }).formatToParts(new Date())
+    .find(p => p.type === 'timeZoneName') || {}).value || ''; } catch (e) {}
+  return String(tz).split('/').pop().replace(/_/g, ' ') + (off ? ' ' + (off.replace(/^GMT/, '') || '±0') : '');
+}
 function ltTargets() {
   const all = (typeof cabAll !== 'undefined' && Array.isArray(cabAll)) ? cabAll : [];
   return all.filter(c => c && c.fb && (typeof CAB_LIVE !== 'function' || CAB_LIVE(c)))
     .map(c => ({ id: ltNum(c.id), name: (c.row && (c.row.profile || c.row.provider_name)) || c.fb.name || '',
-                 fbName: c.fb.name || '', cur: c.fb.currency || '', state: c.state || '' }))
+                 fbName: c.fb.name || '', cur: c.fb.currency || '', state: c.state || '', tz: c.fb.timezone_name || '' }))
     .filter(t => t.id);
 }
 
@@ -333,7 +341,7 @@ function ltPaintLaunch() {
           <span class="lt-cabc-main">
             <span class="lt-cab-name">${ltEsc(t.name || t.fbName || t.id)}</span>
             <span class="lt-cab-id">${ltEsc(t.id)}</span>
-            <span class="lt-cabc-meta">${t.cur ? `<i>${ltEsc(t.cur)}</i>` : ''}${t.state ? `<i class="is-${ltEsc(t.state)}">${ltEsc(t.state)}</i>` : ''}${t.fbName && t.fbName !== t.name ? `<i title="${ltEsc(t.fbName)}">${ltEsc(t.fbName)}</i>` : ''}</span>
+            <span class="lt-cabc-meta">${t.cur ? `<i>${ltEsc(t.cur)}</i>` : ''}${t.state ? `<i class="is-${ltEsc(t.state)}">${ltEsc(t.state)}</i>` : ''}${t.tz ? `<i class="is-tz" title="Cabinet timezone: ${ltEsc(t.tz)}">${ltEsc(ltTz(t.tz))}</i>` : '<i class="is-notz" title="Facebook has not sent this cabinet a timezone — press Sync now">no timezone</i>'}</span>
           </span>
           ${curWarn(t) ? '<span class="lt-st is-fail" title="Budgets are numbers in the cabinet’s currency">other currency</span>' : badge(t.id)}</label>
         ${ltCur.picked.has(t.id) ? detail(t.id) : ''}

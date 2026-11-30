@@ -12,7 +12,7 @@ await page.evaluate(() => {
     '2977745722586995', '3291545864376055', '1123420460492537', '2204509033793959', '1154954890591429', '1805607440671010', '1712864737014051', '1118804884290395'];
   const profs = ['4758', '4323', '4310', '4310', '4310', '4323', '4323', '4323', '4323', '4057', '4011', '4011', '4999', '4100'];
   const many = ids.concat(ids.map(x => '9' + x.slice(1)), ids.map(x => '8' + x.slice(1)));
-  cabAll = many.map((id, i) => ({ id, state: i % 3 ? 'running' : 'idle', fb: { name: 'Cab ' + id.slice(-4), currency: 'USD' }, row: { profile: profs[i % profs.length] } }));
+  cabAll = many.map((id, i) => ({ id, state: i % 3 ? 'running' : 'idle', fb: { name: 'Cab ' + id.slice(-4), currency: 'USD', timezone_name: i % 4 ? 'Asia/Bishkek' : 'Asia/Dushanbe' }, row: { profile: profs[i % profs.length] } }));
 });
 await page.evaluate(() => ltPanel());
 await page.waitForTimeout(300);
