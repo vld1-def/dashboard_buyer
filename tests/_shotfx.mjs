@@ -13,7 +13,7 @@ await page.evaluate(async () => {
   const get = async (u, n) => new File([await (await fetch(u)).blob()], n, { type: 'video/mp4' });
   uqFiles = [await get('/tests/_tmp/pp_in.mp4', 'KG_92432.mp4')];
   await uqFxSet(await get('/tests/_tmp/fx.mp4', 'snow.mp4'));
-  uqFx.start = 1.2;
+  uqFx.start = 1.2; uqFx.dur = 64; uqFx.from = 4; uqFx.to = 7;
   uqFxOpen();
 });
 await page.waitForTimeout(2200);

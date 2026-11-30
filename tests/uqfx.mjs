@@ -16,9 +16,11 @@ const g = await page.evaluate(() => {
   const a = uqPostArgs(1, { w: 1090, h: 1090 }, { quality: 23, preset: 'ultrafast' }).args;
   mk('green', 0, 'both');
   const b = uqPostArgs(1, { w: 1090, h: 1090 }, { quality: 23, preset: 'ultrafast' }).args;
+  mk('auto', 1, 'both'); uqFx.dur = 64; uqFx.from = 10; uqFx.to = 13;
+  const c = uqPostArgs(1, { w: 1090, h: 1090 }, { quality: 23, preset: 'ultrafast' }).args;
   const need = uqPostNeeded();
   uqFx = null;
-  return { a, b, need, none: uqPostNeeded() };
+  return { a, b, c, need, none: uqPostNeeded() };
 });
 const fcA = g.a[g.a.indexOf('-filter_complex') + 1] || '';
 ok('хук вмикає другий прохід', g.need && !g.none, g);
@@ -28,6 +30,9 @@ ok('хук у розмір кадру 1090x1090', /scale=1090:1090:force_origina
 const fcB = g.b[g.b.indexOf('-filter_complex') + 1] || '';
 ok('зелений фон → хромакей по зеленому; звук відео + хука', /colorkey=0x00FF00/.test(fcB) && /amix=inputs=2/.test(fcB), fcB);
 
+const ci = g.c.indexOf('fx.mp4');
+ok('обрізаний хук: -ss 10 -t 3 перед його входом, зникнення від кінця шматка', g.c[ci - 5] === '-ss' && g.c[ci - 4] === '10.00' && g.c[ci - 3] === '-t' && g.c[ci - 2] === '3.00' && g.c[ci - 1] === '-i'
+  && /fade=t=out:st=2\.50/.test(g.c[g.c.indexOf('-filter_complex') + 1]), g.c.slice(ci - 6, ci + 1));
 /* Справжній ffmpeg: вихід 1090x1090, довжина = 2 с + 5 с, є звук. */
 let haveFF = true;
 try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); } catch (e) { haveFF = false; }
@@ -48,6 +53,12 @@ if (haveFF) {
     && Math.abs(+pa.format.duration - 7) < 0.4 && pa.streams.some(s => s.codec_type === 'audio'), errA || pa);
   try { run(strip(g.b)); } catch (e) { errB = String(e.stderr || e.message).slice(0, 600); }
   ok('ffmpeg: зелений ключ і звук хука + відео', !errB, errB);
+  // обрізаний хук: шматок 1–2.5 с файлу на 3 с, відео з 1 с → 1 + 5 = 6 с
+  const gc = g.c.map(x => x === '10.00' ? '1.00' : x === '3.00' ? '1.50' : x);
+  let errC = '';
+  try { run(strip(gc)); } catch (e) { errC = String(e.stderr || e.message).slice(0, 600); }
+  const pc = errC ? null : probe('pp_out.mp4');
+  ok('ffmpeg: обрізаний хук кодується, довжина = старт + відео', !errC && Math.abs(+pc.format.duration - 6) < 0.4, errC || pc && pc.format);
 } else ok('ffmpeg у системі немає — граф перевірено лише текстом', true);
 
 /* Вікно редактора. */
@@ -66,16 +77,22 @@ const ui = await page.evaluate(async () => {
   const left1 = document.getElementById('uq-fx-clip-c').style.left;
   const num = document.querySelector('#uq-fx .uq-fx-big input').value;
   const tog = document.getElementById('uq-fx-ov').innerText;
+  uqFx.dur = 64; uqFxPaint();
+  const labels = document.querySelectorAll('#uq-fx .uq-fx-ruler span').length;
+  uqFxSetK('from', 20); uqFxSetK('to', 23);
+  const cut = { w: document.getElementById('uq-fx-clip-h').style.width, txt: document.getElementById('uq-fx-hlen').textContent, max: document.querySelector('#uq-fx .uq-fx-big small').textContent, hd: document.querySelectorAll('#uq-fx .uq-fx-hd').length };
   uqFxSetK('key', 'green');
   const sl = document.querySelectorAll('#uq-fx .uq-fx-sl').length;
   uqFxClose();
   const chip = document.querySelector('#uniq-modal .uqx-fx .uqx-chip').innerText;
   uqFx = null;
-  return { row, tiles, cv, left1, num, tog, sl, chip };
+  return { row, tiles, cv, left1, num, tog, sl, chip, labels, cut };
 });
 ok('у унікалізаторі є рядок «Hook over video»', ui.row, ui);
 ok('редактор: бібліотека хуків і живе превʼю', ui.tiles === 1 && ui.cv, ui);
 ok('старт 1.6 с: повзунок, число й доріжка разом', ui.num === '1.6' && parseFloat(ui.left1) > 30 && /together 1\.4 s/.test(ui.tog), ui);
+ok('шкала секунд не налазить (хук 64 с — до 13 підписів)', ui.labels > 3 && ui.labels <= 13, ui.labels);
+ok('хук обрізається: ручки на краях, шматок 20–23 с, старт рахується від шматка', ui.cut.hd === 2 && /20\.0–23\.0 s/.test(ui.cut.txt) && /of 3\.0/.test(ui.cut.max), ui.cut);
 ok('зелений фон — повзунки сили й країв', ui.sl === 3, ui.sl);
 ok('після Done у рядку видно старт і фон', /video from 1\.6 s/.test(ui.chip) && /green/.test(ui.chip), ui.chip);
 ok('сторінка без помилок', errs.length === 0, errs);

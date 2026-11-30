@@ -367,12 +367,15 @@ function uqPostArgs(v, out, opt) {
   if (uqFx && out) {
     const W = out.w, H = out.h, S = Math.max(0, +uqFx.start || 0);
     const fi = n++;
+    const fa = uqFxA(uqFx), fn = uqFxN(uqFx);
+    if (fa > 0) args.push('-ss', fa.toFixed(2));
+    if (uqFx.dur && (fa > 0 || uqFxB(uqFx) < uqFx.dur - 0.05)) args.push('-t', fn.toFixed(2));
     args.push('-i', 'fx.' + uqFx.ext);
     fc.push(S > 0 ? `[0:v]tpad=start_duration=${S.toFixed(2)}:start_mode=add:color=black[fb]` : `[0:v]null[fb]`);
     const key = uqFxKey(uqFx);
     const kf = key === 'green' ? `,colorkey=0x00FF00:${uqFx.sim.toFixed(2)}:${uqFx.soft.toFixed(2)}`
       : key === 'black' ? `,colorkey=0x000000:${uqFx.sim.toFixed(2)}:${uqFx.soft.toFixed(2)}` : '';
-    const D = uqFx.dur || 0, F = Math.min(uqFx.fade || 0, D);
+    const D = uqFx.dur ? uqFxN(uqFx) : 0, F = Math.min(uqFx.fade || 0, D);
     const fd = D && F > 0 ? `,fade=t=out:st=${(D - F).toFixed(2)}:d=${F.toFixed(2)}:alpha=1` : '';
     fc.push(`[${fi}:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,fps=30,format=rgba${kf}${fd}[fxk]`);
     fc.push(`[fb][fxk]overlay=0:0:eof_action=pass:format=auto[fxo]`);
@@ -515,6 +518,11 @@ if (typeof uqCoverClear === 'function' && !uqCoverClear.__uqx) {
    другому проході ffmpeg (uqPostArgs). */
 let uqFx = null;   // { id, name, data, ext, url, dur, key, sim, soft, start, fade, snd, auto }
 const uqFxKey = fx => fx.key === 'auto' ? (fx.auto || 'none') : fx.key;
+/* «а як хук обрізати?» — шматок файлу хука: from…to (секунди файлу).
+   На виході хук завжди стартує з 0, триває len = to − from. */
+const uqFxA = fx => Math.max(0, Math.min(+fx.from || 0, (fx.dur || 0) - 0.1));
+const uqFxB = fx => { const d = fx.dur || 0, b = fx.to ? Math.min(+fx.to, d || +fx.to) : d; return Math.max(uqFxA(fx) + 0.1, b || uqFxA(fx) + 0.1); };
+const uqFxN = fx => fx ? uqFxB(fx) - uqFxA(fx) : 0;
 const uqFxKeyName = fx => ({ none: 'full frame', green: 'green removed', black: 'black removed' })[uqFxKey(fx)] || '';
 
 /* Яким фоном хук — з першого кадру: багато зеленого → green, темний → black. */
@@ -555,6 +563,7 @@ window.uqFxSet = async function (f) {
            start: prev ? prev.start : 0, fade: prev ? prev.fade : 0.4, snd: prev ? prev.snd : 'creative' };
   if (prev && prev.url) { try { URL.revokeObjectURL(prev.url); } catch (e) {} }
   uqFx.auto = await uqFxGuess(url);
+  uqFx.from = 0; uqFx.to = 0;   // новий файл — шматок з нуля
   if (uqFx.dur && uqFx.start > uqFx.dur) uqFx.start = Math.round(uqFx.dur * 0.6 * 10) / 10;
   uqExtraPaint();
   if (document.getElementById('uq-fx')) uqFxPaint();
@@ -614,7 +623,9 @@ window.uqFxOpen = function () {
 };
 window.uqFxClose = function () { uqFxStop(); const el = document.getElementById('uq-fx'); if (el) el.classList.add('hidden'); uqExtraPaint(); };
 
-const uqFxLen = () => uqFx ? Math.max(uqFx.dur || 0, (uqFx.start || 0) + 2.5) : 4;
+const uqFxLen = () => uqFx ? Math.max(uqFxN(uqFx) || 0, (uqFx.start || 0) + 2.5) : 4;
+/* Шкала секунд: крок, щоб підписів було не більше ~12 (у хука на 64 с вони налазили). */
+const uqFxStep = L => [0.5, 1, 2, 5, 10, 15, 30, 60, 120].find(x => L / x <= 12) || 300;
 function uqFxPaint() {
   const card = document.querySelector('#uq-fx .uq-fx-card'); if (!card) return;
   const fx = uqFx;
@@ -627,7 +638,7 @@ function uqFxPaint() {
       <em id="uq-fx-v-${k}">${fx ? (unit === '%' ? Math.round(fx[k] * 100) + '%' : (+fx[k]).toFixed(1) + ' ' + unit) : ''}</em></label>`;
   const noVid = !(typeof uqFiles !== 'undefined' && uqFiles[0]);
   card.innerHTML = `<div class="lt-head"><div><h3>Hook over video${fx ? ' · ' + uqEsc(fx.name) : ''}</h3>
-      <p>${fx ? (fx.dur ? fx.dur.toFixed(1) + ' s · ' : '') + 'the effect plays on top, your video shows through' : 'pick a hook from the library or upload one'}</p></div>
+      <p>${fx ? (fx.dur ? (uqFxN(fx) < fx.dur - 0.05 ? uqFxN(fx).toFixed(1) + ' of ' + fx.dur.toFixed(1) + ' s' : fx.dur.toFixed(1) + ' s') + ' · ' : '') + 'the effect plays on top, your video shows through' : 'pick a hook from the library or upload one'}</p></div>
       <div class="lt-head-r">${fx ? '<button type="button" class="lt-btn is-ghost" onclick="uqFxDrop()">Remove</button>' : ''}
         <button type="button" class="lt-btn is-go" onclick="uqFxClose()">Done</button></div></div>
     <div class="uq-fx-body">
@@ -644,9 +655,12 @@ function uqFxPaint() {
       </div>
       <div class="uq-fx-set">
         ${fx ? `<div><div class="uq-fx-lb">Video appears at</div>
-          <div class="uq-fx-big"><input type="number" min="0" max="${(fx.dur || 10).toFixed(1)}" step="0.1" value="${(+fx.start).toFixed(1)}" onchange="uqFxSetK('start', +this.value)"> <small>s of ${(fx.dur || 0).toFixed(1)}</small></div>
-          <input class="uq-fx-start" type="range" min="0" max="${(fx.dur || 5).toFixed(2)}" step="0.05" value="${fx.start}" oninput="uqFxSetK('start', +this.value, true)">
+          <div class="uq-fx-big"><input type="number" min="0" max="${(uqFxN(fx) || 10).toFixed(1)}" step="0.1" value="${(+fx.start).toFixed(1)}" onchange="uqFxSetK('start', +this.value)"> <small>s of ${(uqFxN(fx) || 0).toFixed(1)}</small></div>
+          <input class="uq-fx-start" type="range" min="0" max="${(uqFxN(fx) || 5).toFixed(2)}" step="0.05" value="${fx.start}" oninput="uqFxSetK('start', +this.value, true)">
           <div class="uq-fx-sub"><span>only the hook</span><span>hook + video</span></div></div>
+        <div><div class="uq-fx-lb">Hook piece (seconds of the file)</div>
+          <div class="uq-fx-cut"><input type="number" min="0" max="${(fx.dur || 0).toFixed(1)}" step="0.1" value="${uqFxA(fx).toFixed(1)}" onchange="uqFxSetK('from', +this.value)"><span>–</span>
+          <input type="number" min="0" max="${(fx.dur || 0).toFixed(1)}" step="0.1" value="${uqFxB(fx).toFixed(1)}" onchange="uqFxSetK('to', +this.value)"><small>of ${(fx.dur || 0).toFixed(1)} s · or drag the hook’s edges below</small></div></div>
         <div><div class="uq-fx-lb">Hook background</div><div class="uq-fx-seg">${keyBtn('auto', 'Auto')}${keyBtn('none', 'Keep')}${keyBtn('green', 'Green')}${keyBtn('black', 'Black')}</div></div>
         ${uqFxKey(fx) !== 'none' ? sl('sim', 'Strength', 0.05, 0.8, 0.01, '%') + sl('soft', 'Soft edges', 0, 0.5, 0.01, '%') : ''}
         ${sl('fade', 'Hook fades out', 0, 2, 0.1, 's')}
@@ -654,11 +668,13 @@ function uqFxPaint() {
       </div>
     </div>
     ${fx ? `<div class="uq-fx-tl" id="uq-fx-tl">
-      <div class="uq-fx-ruler">${Array.from({ length: Math.floor(L) + 1 }, (_, i) => `<span style="left:${pct(i)}">${i}s</span>`).join('')}</div>
-      <div class="uq-fx-trk"><b>HOOK</b><div class="uq-fx-lane"><div class="uq-fx-clip is-h" style="left:0;width:${pct(fx.dur || L)}">✦ ${uqEsc(fx.name)}</div></div></div>
+      <div class="uq-fx-ruler">${(() => { const st = uqFxStep(L), out = []; for (let x = 0; x <= L + 1e-6; x += st) out.push(`<span style="left:${pct(x)}">${+x.toFixed(1)}s</span>`); return out.join(''); })()}</div>
+      <div class="uq-fx-trk"><b>HOOK</b><div class="uq-fx-lane" id="uq-fx-lane-h"><div class="uq-fx-clip is-h" id="uq-fx-clip-h" style="left:0;width:${pct(uqFxN(fx) || L)}">
+        <i class="uq-fx-hd is-l" title="Drag — cut the start of the hook" onpointerdown="uqFxCut(event,'from')"></i>✦ ${uqEsc(fx.name)}<span id="uq-fx-hlen">${uqFxA(fx) > 0 || uqFxB(fx) < (fx.dur || 0) - 0.05 ? ' · ' + uqFxA(fx).toFixed(1) + '–' + uqFxB(fx).toFixed(1) + ' s' : ''}</span>
+        <i class="uq-fx-hd is-r" title="Drag — cut the end of the hook" onpointerdown="uqFxCut(event,'to')"></i></div></div></div>
       <div class="uq-fx-trk"><b>VIDEO</b><div class="uq-fx-lane" id="uq-fx-lane-v">
         <div class="uq-fx-clip is-c" id="uq-fx-clip-c" style="left:${pct(fx.start)};right:0" onpointerdown="uqFxDrag(event)">▶ ${uqEsc(noVid ? 'your video' : uqFiles[0].name)}</div>
-        <div class="uq-fx-ov" id="uq-fx-ov" style="left:${pct(fx.start)};width:${pct(Math.max(0, (fx.dur || 0) - fx.start))}"><em>together ${Math.max(0, (fx.dur || 0) - fx.start).toFixed(1)} s</em></div></div></div>
+        <div class="uq-fx-ov" id="uq-fx-ov" style="left:${pct(fx.start)};width:${pct(Math.max(0, uqFxN(fx) - fx.start))}"><em>together ${Math.max(0, uqFxN(fx) - fx.start).toFixed(1)} s</em></div></div></div>
       <div class="uq-fx-head" id="uq-fx-head"></div>
       <div class="uq-fx-scrub" onpointerdown="uqFxScrub(event)"></div>
     </div>` : ''}`;
@@ -668,11 +684,13 @@ function uqFxPaint() {
 window.uqFxSetK = function (k, v, live) {
   if (!uqFx) return;
   uqFx[k] = v;
-  if (k === 'start') uqFx.start = Math.max(0, Math.min(uqFx.dur || 30, Math.round(v * 20) / 20));
+  if (k === 'start') uqFx.start = Math.max(0, Math.min(uqFxN(uqFx) || 30, Math.round(v * 20) / 20));
+  if (k === 'from') { uqFx.from = Math.max(0, Math.min(uqFxB(uqFx) - 0.1, Math.round(v * 20) / 20)); if (uqFx.start > uqFxN(uqFx)) uqFx.start = uqFxN(uqFx); }
+  if (k === 'to') { uqFx.to = Math.max(uqFxA(uqFx) + 0.1, Math.min(uqFx.dur || v, Math.round(v * 20) / 20)); if (uqFx.start > uqFxN(uqFx)) uqFx.start = uqFxN(uqFx); }
   if (live) {
     const e = document.getElementById('uq-fx-v-' + k);
     if (e) e.textContent = (k === 'sim' || k === 'soft') ? Math.round(v * 100) + '%' : (+v).toFixed(1) + ' s';
-    if (k === 'start') uqFxTl();
+    if (k === 'start' || k === 'from' || k === 'to') uqFxTl();
     uqFxPv.t = k === 'start' ? Math.max(0, uqFx.start - 0.6) : uqFxPv.t;
     return;
   }
@@ -684,8 +702,10 @@ function uqFxTl() {
   const L = uqFxLen(), pct = s => (Math.max(0, Math.min(L, s)) / L * 100).toFixed(2) + '%';
   const c = document.getElementById('uq-fx-clip-c'), o = document.getElementById('uq-fx-ov');
   if (c) c.style.left = pct(uqFx.start);
-  if (o) { o.style.left = pct(uqFx.start); o.style.width = pct(Math.max(0, (uqFx.dur || 0) - uqFx.start));
-    const em = o.querySelector('em'); if (em) em.textContent = 'together ' + Math.max(0, (uqFx.dur || 0) - uqFx.start).toFixed(1) + ' s'; }
+  if (o) { o.style.left = pct(uqFx.start); o.style.width = pct(Math.max(0, uqFxN(uqFx) - uqFx.start));
+    const em = o.querySelector('em'); if (em) em.textContent = 'together ' + Math.max(0, uqFxN(uqFx) - uqFx.start).toFixed(1) + ' s'; }
+  const h = document.getElementById('uq-fx-clip-h'); if (h) h.style.width = pct(uqFxN(uqFx));
+  const hl = document.getElementById('uq-fx-hlen'); if (hl) hl.textContent = ' · ' + uqFxA(uqFx).toFixed(1) + '–' + uqFxB(uqFx).toFixed(1) + ' s';
   const n = document.querySelector('#uq-fx .uq-fx-big input'); if (n && document.activeElement !== n) n.value = uqFx.start.toFixed(1);
   const r = document.querySelector('#uq-fx .uq-fx-start'); if (r && document.activeElement !== r) r.value = uqFx.start;
 }
@@ -695,6 +715,21 @@ window.uqFxDrag = function (e) {
   const box = lane.getBoundingClientRect(), z = parseFloat(getComputedStyle(document.body).zoom) || 1;
   const x0 = e.clientX, s0 = uqFx.start, L = uqFxLen();
   const mv = ev => { const dx = (ev.clientX - x0) / z; uqFxSetK('start', s0 + dx / (box.width / z) * L, true); };
+  const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); uqFxPaint(); };
+  window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+};
+/* Ручки на краях кліпа HOOK: ліва ріже початок хука, права — кінець.
+   Тягнеш — шматок міняється живо (кадр превʼю теж). */
+window.uqFxCut = function (e, side) {
+  e.preventDefault(); e.stopPropagation();
+  const lane = document.getElementById('uq-fx-lane-h'); if (!lane || !uqFx) return;
+  const z = parseFloat(getComputedStyle(document.body).zoom) || 1, w = lane.getBoundingClientRect().width / z;
+  const x0 = e.clientX, L = uqFxLen(), a0 = uqFxA(uqFx), b0 = uqFxB(uqFx);
+  const mv = ev => {
+    const ds = (ev.clientX - x0) / z / w * L;
+    if (side === 'from') uqFxSetK('from', a0 + ds, true); else uqFxSetK('to', b0 + ds, true);
+    uqFxPv.t = side === 'from' ? 0 : Math.max(0, uqFxN(uqFx) - 0.3);
+  };
   const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); uqFxPaint(); };
   window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
 };
@@ -749,11 +784,11 @@ function uqFxStart() {
     const cv = uqFxPv.cv, hv = uqFxPv.hv;
     const cover = (v) => { const vw = v.videoWidth || W, vh = v.videoHeight || H, k = Math.max(W / vw, H / vh); return [(W - vw * k) / 2, (H - vh * k) / 2, vw * k, vh * k]; };
     if (cv && sync(cv, t - fx.start)) { const [x, y, w, h] = cover(cv); g.drawImage(cv, x, y, w, h); }
-    if (hv && sync(hv, t)) {
+    if (hv && t < uqFxN(fx) && sync(hv, t + uqFxA(fx))) {
       const o = uqFxPv.off; o.width = W; o.height = H;
       const og = o.getContext('2d', { willReadFrequently: true });
       const [x, y, w, h] = cover(hv); og.drawImage(hv, x, y, w, h);
-      const key = uqFxKey(fx), D = fx.dur || 0, F = Math.min(fx.fade || 0, D);
+      const key = uqFxKey(fx), D = uqFxN(fx), F = Math.min(fx.fade || 0, D);
       let fade = 1;
       if (D && F > 0 && t > D - F) fade = Math.max(0, (D - t) / F);
       if (key !== 'none' || fade < 1) {
