@@ -492,8 +492,14 @@ function rlPaint() {
 /* У списку правил — назви кабінетів, а не «2 cabinet(s)», і голосно
    про ті, яких немає: саме такий рядок і ховав мовчазне правило. */
 function rlCabScope(cabs) {
-  if (!cabs || !cabs.length) return ' · all cabinets'
-    + (rlSkip.length ? ' except ' + rlSkip.length + ' in Never check' : '');
+  if (!cabs || !cabs.length) {
+    /* «своє правило кабінета перебиває загальне» — як під креатив. */
+    const own = new Set();
+    (rlRules || []).forEach(o => { if (o && o.on !== false && !o.dry && Array.isArray(o.cabs)) o.cabs.forEach(c => own.add(String(c))); });
+    return ' · all cabinets'
+      + (rlSkip.length ? ' except ' + rlSkip.length + ' in Never check' : '')
+      + (own.size ? ' · <span class="rl-run-warn" title="These cabinets have their own rule — general rules leave them alone">' + own.size + ' with their own rule</span>' : '');
+  }
   const r = rlCabCheck(cabs);
   const names = rlCabs ? cabs.filter(id => rlCabs.has(id)).map(rlCabLabel) : [];
   const label = names.length ? names.join(', ') : cabs.length + ' cabinet(s)';

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 30.11 14:06">
+  <meta name="build" content="build 30.11 20:34">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9758,7 +9758,7 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 30.11 14:06</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 30.11 20:34</div>
     </div>
   </aside>
 
@@ -21306,8 +21306,8 @@ document.addEventListener('keydown', e => {
             <div class="set-row" data-setting="guide manual instruction pdf методичка інструкція посібник help допомога">
               <span class="set-label">Instruction (PDF)</span>
               <div class="flex gap-2">
-                <a href="docs/manual/Metodychka_CRM.pdf?v=4577664556" download="Instrukciya_bayera_CRM.pdf" class="set-btn set-btn-primary">Download</a>
-                <a href="docs/manual/Metodychka_CRM.pdf?v=4577664556" target="_blank" rel="noopener" class="set-btn set-btn-ghost">Open</a>
+                <a href="docs/manual/Metodychka_CRM.pdf?v=dab5d19434" download="Instrukciya_bayera_CRM.pdf" class="set-btn set-btn-primary">Download</a>
+                <a href="docs/manual/Metodychka_CRM.pdf?v=dab5d19434" target="_blank" rel="noopener" class="set-btn set-btn-ghost">Open</a>
               </div>
             </div>
           </div>
@@ -39708,8 +39708,14 @@ function rlPaint() {
 /* У списку правил — назви кабінетів, а не «2 cabinet(s)», і голосно
    про ті, яких немає: саме такий рядок і ховав мовчазне правило. */
 function rlCabScope(cabs) {
-  if (!cabs || !cabs.length) return ' · all cabinets'
-    + (rlSkip.length ? ' except ' + rlSkip.length + ' in Never check' : '');
+  if (!cabs || !cabs.length) {
+    /* «своє правило кабінета перебиває загальне» — як під креатив. */
+    const own = new Set();
+    (rlRules || []).forEach(o => { if (o && o.on !== false && !o.dry && Array.isArray(o.cabs)) o.cabs.forEach(c => own.add(String(c))); });
+    return ' · all cabinets'
+      + (rlSkip.length ? ' except ' + rlSkip.length + ' in Never check' : '')
+      + (own.size ? ' · <span class="rl-run-warn" title="These cabinets have their own rule — general rules leave them alone">' + own.size + ' with their own rule</span>' : '');
+  }
   const r = rlCabCheck(cabs);
   const names = rlCabs ? cabs.filter(id => rlCabs.has(id)).map(rlCabLabel) : [];
   const label = names.length ? names.join(', ') : cabs.length + ' cabinet(s)';

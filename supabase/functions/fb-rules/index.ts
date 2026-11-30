@@ -67,7 +67,7 @@ const CORS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS'
 };
 
-const FN_VERSION = 'rules-24';
+const FN_VERSION = 'rules-25';
 const GRAPH = 'https://graph.facebook.com/v21.0';
 const DEADLINE_MS = 110_000;
 const ADS_LIMIT = 500;      // стеля списку оголошень на кабінет
@@ -1871,7 +1871,15 @@ Deno.serve(async (req) => {
       // «Never check» власника токена: такий кабінет жодне правило не чіпає.
       if (skip.get(tokenOwner)?.has(account)) { skippedCabs++; continue; }
       // Бойові першими — інакше звітне правило затуляє їх. Див. ruleOrder.
-      const mine = ruleOrder(ours.filter(r => !r.cabs.length || r.cabs.includes(account)));
+      /* СВОЄ ПРАВИЛО КАБІНЕТА ПЕРЕБИВАЄ ЗАГАЛЬНЕ — як правило під креатив.
+         «зроби так само як під креатив»: якщо в кабінета є своє бойове
+         правило (вибрано саме цей кабінет), загальні правила (усі
+         кабінети) його не чіпають. Загальні правила ПІД КРЕАТИВ лишаються:
+         креатив перебиває все. Звітне (dry) своє правило загальне не
+         глушить — інакше кабінет на час тесту лишився б без нагляду. */
+      const cabOwn = ours.some(r => r.cabs.length && r.cabs.includes(account) && !r.dry);
+      const mine = ruleOrder(ours.filter(r => r.cabs.length ? r.cabs.includes(account)
+        : (!cabOwn || (r.crs || []).length > 0)));
       if (!mine.length) continue;
       cabinets++;
       const mySeen = seenOf(String(a.team_name || t.team_name || ''));
