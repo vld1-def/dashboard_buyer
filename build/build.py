@@ -2756,6 +2756,36 @@ rest = sub(rest,
 """,
   'унікалізатор: без filter_units, якщо його немає')
 
+# УНІКАЛІЗАТОР: РОЗМІР ВИХОДУ = РОЗМІР ВХОДУ.
+# «якщо вхідне відео було 1090x1090 — щоб таке й було, просто сама
+# картинка всередині обрізалась і розтягувалась до розміру вхідного».
+# Дві дірки: «Frame size» міняв роздільність виходу, а коли проба не
+# дала розмір (HEVC з айфона тощо), після кропу кадр лишався меншим.
+# Тепер «Frame size» — це додатковий зум усередині кадру, а масштаб
+# назад до вихідного є завжди (без проби — відносно обрізаного кадру).
+rest = sub(rest,
+  """  const sz = p.size || { x: 0, y: 0 };
+  const even = (n, v) => Math.max(2, Math.round(n * (1 + v / 100) / 2) * 2);
+  return { w: even(meta.w, sz.x), h: even(meta.h, sz.y) };""",
+  """  const even = n => Math.max(2, Math.round(n / 2) * 2);
+  return { w: even(meta.w), h: even(meta.h) };""",
+  'унікалізатор: кадр виходу = кадр входу')
+rest = sub(rest,
+  """    (p.crop || 0) + (p.rotate ? Math.min(4, Math.abs(p.rotate) * 2) : 0),""",
+  """    (p.crop || 0) + (p.rotate ? Math.min(4, Math.abs(p.rotate) * 2) : 0)
+      + (p.size ? Math.max(Math.abs(p.size.x || 0), Math.abs(p.size.y || 0)) : 0),""",
+  'унікалізатор: Frame size = зум усередині')
+rest = sub(rest,
+  """    if (out.w !== meta.w || out.h !== meta.h || p.crop || p.shift || p.rotate) vf.push(`scale=${out.w}:${out.h}`);""",
+  """    if (out.w !== meta.w || out.h !== meta.h || cropF < 1 || p.crop || p.shift || p.rotate) vf.push(`scale=${out.w}:${out.h}`);""",
+  'унікалізатор: масштаб назад завжди після кропу')
+rest = sub(rest,
+  """  if (!meta.w || !meta.h) vf.push('scale=trunc(iw/2)*2:trunc(ih/2)*2');""",
+  """  if (!meta.w || !meta.h) vf.push(cropF < 1
+    ? `scale=trunc(iw/${cropF.toFixed(4)}/2)*2:trunc(ih/${cropF.toFixed(4)}/2)*2`
+    : 'scale=trunc(iw/2)*2:trunc(ih/2)*2');""",
+  'унікалізатор: без проби — назад до вихідного розміру')
+
 # віджети — останнім скриптом перед закриттям body
 i = rest.rindex('</body>')
 rest = rest[:i] + widgets + '\n' + rest[i:]
@@ -2808,6 +2838,9 @@ _stamp = _dt.datetime.now().strftime('build %d.%m %H:%M')
 if doc.count('BUILD__STAMP__') != 1:
     sys.exit(f'штамп збірки: знайдено {doc.count("BUILD__STAMP__")} місць замість 1')
 doc = doc.replace('BUILD__STAMP__', _stamp)
+# Підказка «Frame size» тепер про зум усередині, а не про роздільність.
+if doc.count("hint:'slightly different output resolution'") == 1:
+    doc = doc.replace("hint:'slightly different output resolution'", "hint:'picture zoomed in a little — the video keeps its size'")
 doc = doc.replace('<head>', '<head>\n  <meta name="build" content="' + _stamp + '">', 1)
 
 # ── Tailwind: компілюємо tw.css з готового index.html ──

@@ -92,8 +92,8 @@ const frames = await page.evaluate(() => ({
   none: uqOutFrame({}, { w: 1080, h: 1920 }),
   blind: uqOutFrame({ size: { x: 3, y: 3 } }, { w: 0, h: 0 })
 }));
-ok('сторони кадру рахуються окремо',
-  frames.both.w === 1070 && frames.both.h === 1958, frames.both);
+ok('«Frame size» не міняє розмір виходу — кадр як на вході (1090x1090 лишається 1090x1090)',
+  frames.both.w === 1080 && frames.both.h === 1920, frames.both);
 ok('сторони кадру парні',
   [frames.both.w, frames.both.h, frames.zero.w].every(n => n % 2 === 0), frames);
 ok('нульовий розмір лишає кадр як був',
@@ -109,7 +109,14 @@ const vf1 = a1[a1.indexOf('-vf') + 1] || '';
 ok('без повороту фільтра rotate немає', !vf1.includes('rotate='), vf1);
 ok('кроп зсунутий по x', vf1.includes('+iw*0.0150'), vf1);
 ok('кроп зсунутий по y', vf1.includes('-ih*0.0120'), vf1);
-ok('масштаб повертає кадр у потрібний розмір', vf1.includes('scale=1070:1958'), vf1);
+ok('масштаб повертає кадр у розмір входу', vf1.includes('scale=1080:1920'), vf1);
+const sq = await page.evaluate(() => {
+  const vf = a => a[a.indexOf('-vf') + 1] || '';
+  return { known: vf(uqBuildArgs({ crop: 3, size: { x: 2, y: 2 } }, { w: 1090, h: 1090, dur: 10 }, '28', 'strip', 'superfast')),
+           blind: vf(uqBuildArgs({ crop: 4 }, { w: 0, h: 0, dur: 10 }, '28', 'strip', 'superfast')) };
+});
+ok('квадрат 1090x1090: кроп і зум усередині, на виході 1090x1090', /crop=iw\*0\.9500/.test(sq.known) && sq.known.includes('scale=1090:1090'), sq.known);
+ok('розмір не відомий — після кропу назад до вихідного (iw/0.96)', sq.blind.includes('scale=trunc(iw/0.9600/2)*2'), sq.blind);
 ok('setsar стоїть після масштабу', vf1.indexOf('setsar=1') > vf1.indexOf('scale='), vf1);
 ok('зерно лишилось', vf1.includes('noise=alls=6'), vf1);
 ok('-ss перед -i нікуди не зник', a1.indexOf('-ss') < a1.indexOf('-i'), a1.slice(0, 6));

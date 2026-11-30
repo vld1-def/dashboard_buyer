@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 30.11 09:57">
+  <meta name="build" content="build 30.11 10:01">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9668,7 +9668,7 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 30.11 09:57</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 30.11 10:01</div>
     </div>
   </aside>
 
@@ -21216,8 +21216,8 @@ document.addEventListener('keydown', e => {
             <div class="set-row" data-setting="guide manual instruction pdf методичка інструкція посібник help допомога">
               <span class="set-label">Instruction (PDF)</span>
               <div class="flex gap-2">
-                <a href="docs/manual/Metodychka_CRM.pdf?v=952a7f9826" download="Instrukciya_bayera_CRM.pdf" class="set-btn set-btn-primary">Download</a>
-                <a href="docs/manual/Metodychka_CRM.pdf?v=952a7f9826" target="_blank" rel="noopener" class="set-btn set-btn-ghost">Open</a>
+                <a href="docs/manual/Metodychka_CRM.pdf?v=4577664556" download="Instrukciya_bayera_CRM.pdf" class="set-btn set-btn-primary">Download</a>
+                <a href="docs/manual/Metodychka_CRM.pdf?v=4577664556" target="_blank" rel="noopener" class="set-btn set-btn-ghost">Open</a>
               </div>
             </div>
           </div>
@@ -27112,7 +27112,7 @@ const UQ_PARAMS = [
   { key:'fps',    label:'Frames',     unit:'fps',hint:'frame rate change',             min:1,  max:6,  step:1 },
   { key:'volume', label:'Volume',  unit:'dB', hint:'audio level shift',                 min:0.3, max:6, step:0.1 },
   { key:'trim',   label:'Length',   unit:'с',  hint:'trim from the head and the tail',       min:0.1, max:3, step:0.1 },
-  { key:'size',   label:'Frame size', unit:'%', hint:'slightly different output resolution', min:1, max:10, step:0.5 },
+  { key:'size',   label:'Frame size', unit:'%', hint:'picture zoomed in a little — the video keeps its size', min:1, max:10, step:0.5 },
   { key:'noise',  label:'Grain',     unit:'',   hint:'faint grain, different on every frame', min:2, max:24, step:1 },
   { key:'rotate', label:'Rotation',   unit:'°',  hint:'the strongest trick, but three times slower', min:0.2, max:4, step:0.1, off:true },
 ];
@@ -27586,9 +27586,8 @@ let uqNoBsf = false;
    невідомий: ні браузер, ні ffmpeg його не назвали. */
 function uqOutFrame(p, meta) {
   if (!meta.w || !meta.h) return null;
-  const sz = p.size || { x: 0, y: 0 };
-  const even = (n, v) => Math.max(2, Math.round(n * (1 + v / 100) / 2) * 2);
-  return { w: even(meta.w, sz.x), h: even(meta.h, sz.y) };
+  const even = n => Math.max(2, Math.round(n / 2) * 2);
+  return { w: even(meta.w), h: even(meta.h) };
 }
 
 function uqBuildArgs(p, meta, quality, metaMode, preset, cover) {
@@ -27614,7 +27613,8 @@ function uqBuildArgs(p, meta, quality, metaMode, preset, cover) {
   if (p.rotate) vf.push(`rotate=${p.rotate}*PI/180:fillcolor=black`);
   const sh = p.shift || { x: 0, y: 0 };
   const cropF = 1 - Math.min(90, Math.max(
-    (p.crop || 0) + (p.rotate ? Math.min(4, Math.abs(p.rotate) * 2) : 0),
+    (p.crop || 0) + (p.rotate ? Math.min(4, Math.abs(p.rotate) * 2) : 0)
+      + (p.size ? Math.max(Math.abs(p.size.x || 0), Math.abs(p.size.y || 0)) : 0),
     (Math.abs(sh.x) + Math.abs(sh.y)) * 2)) / 100;
   if (cropF < 1) {
     const cw = `iw*${cropF.toFixed(4)}`, ch = `ih*${cropF.toFixed(4)}`;
@@ -27633,7 +27633,7 @@ function uqBuildArgs(p, meta, quality, metaMode, preset, cover) {
     // Масштаб додаємо лише коли він справді щось міняє. scale=w:h у той самий
     // розмір — це повний прохід swscale по кожному кадру задарма.
     // Після кропу чи повороту кадр уже інший, там масштаб потрібен завжди.
-    if (out.w !== meta.w || out.h !== meta.h || p.crop || p.shift || p.rotate) vf.push(`scale=${out.w}:${out.h}`);
+    if (out.w !== meta.w || out.h !== meta.h || cropF < 1 || p.crop || p.shift || p.rotate) vf.push(`scale=${out.w}:${out.h}`);
   }
   // ОСТАННІЙ ЗАПОБІЖНИК ПРО ПАРНІСТЬ СТОРІН.
   //
@@ -27642,7 +27642,9 @@ function uqBuildArgs(p, meta, quality, metaMode, preset, cover) {
   // libx264 з yuv420p непарну не кодує — і весь варіант гине порожнім
   // файлом. iw/ih беруться з самого потоку, тож цей рядок працює й там,
   // де проба не спрацювала.
-  if (!meta.w || !meta.h) vf.push('scale=trunc(iw/2)*2:trunc(ih/2)*2');
+  if (!meta.w || !meta.h) vf.push(cropF < 1
+    ? `scale=trunc(iw/${cropF.toFixed(4)}/2)*2:trunc(ih/${cropF.toFixed(4)}/2)*2`
+    : 'scale=trunc(iw/2)*2:trunc(ih/2)*2');
   if (p.noise) vf.push(`noise=alls=${p.noise}:allf=t+u`);
   vf.push('setsar=1');
   if (p.fps) vf.push(`fps=${Math.max(15, Math.round(30 + p.fps))}`);
