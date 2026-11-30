@@ -425,11 +425,14 @@ const ad = await page.evaluate(async () => {
   // шаблон назв
   ltCur.namePat = '{app} {geo} {n}'; ltKtidOf = {}; ltCabNames();
   const names = [ltCur.names['222'][0], ltCur.names['333'][0]];
+  ltCur.namePat = 'Same name'; ltCur.noNum = true; ltCabNames(true);
+  const noNum = [ltCur.names['222'][0], ltCur.names['333'][0]];
+  ltCur.noNum = false; ltCur.namePat = '{app} {geo} {n}'; ltCabNames(true);
   __calls.length = 0;
   await ltLaunch();
   const call = __calls.find(c => !c.check && c.target_account === '222') || {};
   const call3 = __calls.find(c => !c.check && c.target_account === '333') || {};
-  return { macro, macLine, auto, heads, opts, st333, fromList, evs, autoPick, hits, names, app: call.app_id, store: call.app_store_url, app3: call3.app_id, ev: call.overrides && call.overrides.event };
+  return { macro, macLine, noNum, auto, heads, opts, st333, fromList, evs, autoPick, hits, names, app: call.app_id, store: call.app_store_url, app3: call3.app_id, ev: call.overrides && call.overrides.event };
 });
 ok('таблиця кабінетів: колонки App, Event, Page, бюджет, назва, стан', /App/i.test(ad.heads) && /Event/i.test(ad.heads) && /Status/i.test(ad.heads), ad.heads);
 ok('кабінет без списку від Facebook — доступні апки знайдено за packages з вікна Apps', ad.auto === 'Tower Crash', ad.auto);
@@ -441,6 +444,7 @@ ok('автопідбір за гео ставить апку гео кабіне
 ok('пошук апки в Google Play показує знайдене', ad.hits.length === 1 && /Ch1cke N F0rtun E R0ad4/.test(ad.hits[0]), ad.hits);
 ok('назва кампанії: {app} → KTID апки кабінета, {acc} → ID кабінета', ad.macro === 'cy638t_8wxg7hf7_TC11003_333', ad.macro);
 ok('превʼю: {acc} і {pixel} у URL-параметрах підставлені для кожного кабінета, {{ad.id}} не чіпано', /sub1=333&sub2=PX9&ad=\{\{ad\.id\}\}/.test(ad.macLine) && /sub1=222/.test(ad.macLine), ad.macLine);
+ok('авто нумерацію можна вимкнути — назва рівно за шаблоном', ad.noNum.join('|') === 'Same name|Same name', ad.noNum);
 ok('назви за шаблоном {app} {geo} {n}', ad.names[0] === 'Ch1cke N F0rtun E R0ad4 TJ 001' && ad.names[1] === 'Tower Crash TJ 002', ad.names);
 ok('запуск несе апку кабінета, її посилання й подію', ad.app === '888' && /com\.chick\.road/.test(ad.store || '') && ad.ev === 'COMPLETE_REGISTRATION' && ad.app3 === '555', ad);
 

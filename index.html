@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 30.11 00:27">
+  <meta name="build" content="build 30.11 00:41">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9389,6 +9389,11 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
 .lt-x-own{display:flex;align-items:center;gap:10px;padding:8px 12px;margin-bottom:10px;border-radius:10px;border:1px dashed rgba(255,255,255,.14);font:600 12px Inter;color:var(--text-muted,#8a8f98)}
 .lt-x-own b{color:var(--text,#e8e8ea)}
 .lt-x-own.is-own{border-style:solid;border-color:rgba(139,92,246,.45);background:rgba(139,92,246,.08);color:#d8ccff}
+.lt-ct-num-sw{display:inline-flex;align-items:center;gap:7px;font:700 11.5px Inter;color:#c9c9d4;cursor:pointer;white-space:nowrap}
+.lt-ct-num-sw input{display:none}
+.lt-ct-num-sw i{width:26px;height:15px;border-radius:9px;background:#33333d;position:relative}
+.lt-ct-num-sw i::after{content:'';position:absolute;left:2px;top:2px;width:11px;height:11px;border-radius:50%;background:#fff;transition:left .15s}
+.lt-ct-num-sw input:checked+i{background:#8b5cf6}.lt-ct-num-sw input:checked+i::after{left:13px}
   </style>
   <link rel="stylesheet" href="tw.css?v=78b84dcb27">
 </head>
@@ -9649,7 +9654,7 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 30.11 00:27</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 30.11 00:41</div>
     </div>
   </aside>
 
@@ -45389,7 +45394,8 @@ function ltCabTable(ids, kind) {
         : '<span class="lt-ct-mu">Tick cabinets to change them together</span>'}
       <span class="lt-ct-sp"></span>
       ${K('c') ? `<input class="lt-ed-in lt-ct-pat" value="${ltEsc(ltCur.namePat || '')}" placeholder="Name: {app} {acc} {geo} {date} {n}" oninput="ltCur.namePat=this.value;ltCur.name=this.value" ${dis}>
-      <button type="button" class="lt-md-btn" onclick="ltCabNames()" ${dis} title="Name every campaign by the pattern: {app} — KTID of the cabinet’s app, {acc} — cabinet ID, {geo}, {cab} — cabinet name, {date} — today, {n} — 001, 002…">Apply names</button>` : ''}
+      <button type="button" class="lt-md-btn" onclick="ltCabNames()" ${dis} title="Name every campaign by the pattern: {app} — KTID of the cabinet’s app, {acc} — cabinet ID, {geo}, {cab} — cabinet name, {date} — today, {n} — 001, 002…">Apply names</button>
+      <label class="lt-ct-num-sw" title="Add 001, 002… to the names when several campaigns would get the same name"><input type="checkbox" ${ltCur.noNum ? '' : 'checked'} onchange="ltCur.noNum=!this.checked;ltCabNames()" ${dis}><i></i>Auto numbering</label>` : ''}
       ${kind === 'all' && ltCur.hasApp ? `<button type="button" class="lt-md-btn" onclick="ltCabAuto()" ${dis} title="Give every cabinet without an app an app of its geo — from the apps Facebook says it can use">Auto-match apps by geo</button>` : ''}
     </div>`;
   const rows = ids.map(id => {
@@ -45491,7 +45497,9 @@ window.ltCabNames = function (silent) {
     ltCur.names[id] = Array.from({ length: ltCur.camps || 1 }, () => {
       n++;
       const v = ltNameFill(pat, id, n);
-      if (hasN || !many) return v;
+      /* «можливість відключати авто нумерацію назв кампаній» — тоді назва
+         рівно за шаблоном ({n}, якщо вписаний, працює й далі). */
+      if (hasN || !many || ltCur.noNum) return v;
       /* Як і було: «… 001» в кінці ШАБЛОНУ рахується далі (002, 003…).
          Число з підстановки ({acc}) не чіпаємо. Назви, що вже різні по
          кабінетах ({acc}/{cab}), нумеруємо лише всередині кабінета. */

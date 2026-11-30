@@ -696,7 +696,8 @@ function ltCabTable(ids, kind) {
         : '<span class="lt-ct-mu">Tick cabinets to change them together</span>'}
       <span class="lt-ct-sp"></span>
       ${K('c') ? `<input class="lt-ed-in lt-ct-pat" value="${ltEsc(ltCur.namePat || '')}" placeholder="Name: {app} {acc} {geo} {date} {n}" oninput="ltCur.namePat=this.value;ltCur.name=this.value" ${dis}>
-      <button type="button" class="lt-md-btn" onclick="ltCabNames()" ${dis} title="Name every campaign by the pattern: {app} — KTID of the cabinet’s app, {acc} — cabinet ID, {geo}, {cab} — cabinet name, {date} — today, {n} — 001, 002…">Apply names</button>` : ''}
+      <button type="button" class="lt-md-btn" onclick="ltCabNames()" ${dis} title="Name every campaign by the pattern: {app} — KTID of the cabinet’s app, {acc} — cabinet ID, {geo}, {cab} — cabinet name, {date} — today, {n} — 001, 002…">Apply names</button>
+      <label class="lt-ct-num-sw" title="Add 001, 002… to the names when several campaigns would get the same name"><input type="checkbox" ${ltCur.noNum ? '' : 'checked'} onchange="ltCur.noNum=!this.checked;ltCabNames()" ${dis}><i></i>Auto numbering</label>` : ''}
       ${kind === 'all' && ltCur.hasApp ? `<button type="button" class="lt-md-btn" onclick="ltCabAuto()" ${dis} title="Give every cabinet without an app an app of its geo — from the apps Facebook says it can use">Auto-match apps by geo</button>` : ''}
     </div>`;
   const rows = ids.map(id => {
@@ -798,7 +799,9 @@ window.ltCabNames = function (silent) {
     ltCur.names[id] = Array.from({ length: ltCur.camps || 1 }, () => {
       n++;
       const v = ltNameFill(pat, id, n);
-      if (hasN || !many) return v;
+      /* «можливість відключати авто нумерацію назв кампаній» — тоді назва
+         рівно за шаблоном ({n}, якщо вписаний, працює й далі). */
+      if (hasN || !many || ltCur.noNum) return v;
       /* Як і було: «… 001» в кінці ШАБЛОНУ рахується далі (002, 003…).
          Число з підстановки ({acc}) не чіпаємо. Назви, що вже різні по
          кабінетах ({acc}/{cab}), нумеруємо лише всередині кабінета. */
