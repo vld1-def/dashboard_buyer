@@ -320,8 +320,6 @@ function ltPaintLaunch() {
     <div class="lt-form lt-form2">
       <label title="How many copies of the campaign go into each cabinet — names are numbered, you can edit them in the preview"><span>Campaigns per cabinet</span>
         <input type="number" min="1" max="20" value="${ltCur.camps}" oninput="ltCur.camps=Math.max(1,Math.min(20,Math.round(+this.value||1)))"></label>
-      <label title="Each ad is created this many times inside its ad set — “Name”, “Name 2”, “Name 3”…"><span>Copies of each ad</span>
-        <input type="number" min="1" max="10" value="${ltCur.adCopies}" oninput="ltCur.adCopies=Math.max(1,Math.min(10,Math.round(+this.value||1)))"></label>
     </div>
     <div class="lt-pick-h"><span>Cabinets · ${picked.length} picked</span></div>
     <div class="lt-cabs">${shown.length ? shown.map(t => `
@@ -943,10 +941,14 @@ function ltPvPane(ids) {
     </div><table class="lt-ct lt-x-one"><tbody>${ltMacroLine(id)}</tbody></table>`;
   }
   // Campaign
-  if (!sc) return ltCabTable(ids, 'c');
+  /* «тумблер до кампаній, щоб вони могли публікуватись увімкненими одразу» —
+     один на весь запуск. */
+  const act = `<label class="lt-x-act${ltCur.active ? ' is-on' : ''}" title="Off — campaigns are created paused (as before). On — switched on right after the ads are made"><input type="checkbox" ${ltCur.active ? 'checked' : ''} onchange="ltCur.active=this.checked;ltPaintPreview()" ${dis}><i></i>
+    <span><b>${ltCur.active ? 'Campaigns go live right away' : 'Campaigns are created paused'}</b><small>${ltCur.active ? 'switched on once its ads are made — money starts going at once' : 'switch on to publish them active'}</small></span></label>`;
+  if (!sc) return act + ltCabTable(ids, 'c');
   const id = sc, names = ltCur.names[id] || [];
   const pages = ltCur.pagesOf[id] || [];
-  return `<div class="lt-x-g">
+  return act + `<div class="lt-x-g">
     <div class="lt-x-f is-wide"><span>Campaign name${names.length > 1 ? 's · ' + names.length : ''}</span>${names.map((n, k) =>
       `<input class="lt-ed-in lt-ct-name" value="${ltEsc(n)}" oninput="ltCur.names['${id}'][${k}]=this.value" ${dis}>`).join('')}</div>
     <label class="lt-x-f"><span>Budget / day</span><input class="lt-ed-in" inputmode="decimal" placeholder="${ltEsc(ltCur.budget || '—')}" value="${ltEsc((ltCur.budgetFor || {})[id] || '')}" oninput="ltCur.budgetFor['${id}']=this.value" ${dis}></label>
@@ -968,7 +970,8 @@ function ltPaintPreview() {
   if (!ltCur.node || (ltCur.node[0] === 'a' && Number(ltCur.node.slice(1)) >= nAds) || (ltCur.node[0] === 's' && Number(ltCur.node.slice(1)) >= nSets))
     ltCur.node = ltCur.hasApp && nSets ? 's0' : 'c';
   const total = ids.filter(ltCabReady).reduce((a, id) => a + (ltCur.names[id] || []).length, 0);
-  const adsEach = s.ads * ltCur.adCopies;
+  ltCur.adCopies = 1;   // «Copies of each ad — цей інпут видали»
+  const adsEach = s.ads;
   const facts = [s.sets + ' ad set' + (s.sets === 1 ? '' : 's'), adsEach + ' ad' + (adsEach === 1 ? '' : 's'),
     ov.daily_budget ? ov.daily_budget + ' ' + s.cur + '/day' : s.budget ? s.budget + '/day' : '',
     (ov.countries || s.countries).join(', '),
@@ -1001,7 +1004,7 @@ function ltPaintPreview() {
       <div class="lt-x-col lt-x-tree">
         <div class="lt-x-ch">Structure</div>
         <div class="lt-x-scroll">${ltPvTree()}</div>
-        <div class="lt-x-tf"><span>Campaigns per cabinet <b>${ltCur.camps || 1}</b></span><span>Copies of each ad <b>${ltCur.adCopies || 1}</b></span></div>
+        <div class="lt-x-tf"><span>Campaigns per cabinet <b>${ltCur.camps || 1}</b></span></div>
       </div>
       <div class="lt-x-col lt-x-pane">
         <div class="lt-x-ph"><b>${ltEsc(nodeName)}</b><span class="lt-x-mu">${ltCur.scope ? 'only for ' + ltEsc(ltCabT(ltCur.scope).name || ltCur.scope) : node[0] === 'a' ? 'this launch, every cabinet' : 'every cabinet'}</span>
@@ -1011,17 +1014,17 @@ function ltPaintPreview() {
     </div>
     <div class="lt-foot lt-x-foot">
       ${runs.length ? `<div class="lt-x-prog"><i style="width:${Math.round(doneN / runs.length * 100)}%"></i></div><span>${doneN} of ${runs.length} launched</span>`
-        : `<span>${ids.length - notReady} ready${notReady ? ' · ' + notReady + ' without app' : ''} · ${ltEsc(facts)} · campaign paused, ad sets and ads on</span>`}
+        : `<span>${ids.length - notReady} ready${notReady ? ' · ' + notReady + ' without app' : ''} · ${ltEsc(facts)} · ${ltCur.active ? '<b class="lt-x-live">campaigns go live</b>' : 'campaign paused, ad sets and ads on'}</span>`}
       <span class="lt-x-sp"></span>
       ${ltBusy ? `<button type="button" class="lt-btn is-ghost" onclick="ltPvStop()">Stop</button>` : `<button type="button" class="lt-btn is-ghost" onclick="ltPaintLaunch()">Back</button>`}
-      <button type="button" class="lt-btn is-go" onclick="ltLaunch()" ${!total || ltBusy ? 'disabled' : ''}>Launch ${total} ready</button>
+      <button type="button" class="lt-btn is-go${ltCur.active ? ' is-live' : ''}" onclick="ltLaunch()" ${!total || ltBusy ? 'disabled' : ''}>${ltCur.active ? 'Launch ' + total + ' live' : 'Launch ' + total + ' ready'}</button>
     </div>`;
 }
 
 window.ltLaunch = async function () {
   if (ltBusy) return;
   const ids = ltLaunchable().filter(ltCabReady);
-  const ov = { ...ltOverrides(), ad_copies: ltCur.adCopies };
+  const ov = { ...ltOverrides(), ad_copies: 1, active: !!ltCur.active };
   if (ids.every(id => !ltLaunchSpec(id).ads.length)) { toast('Every ad is switched off for this launch.', 'warn'); return; }
   ltBusy = true; ltCur.stop = false;
   let good = 0;
@@ -1060,7 +1063,7 @@ window.ltLaunch = async function () {
     const r = ltCur.r;
     r.uses = (r.uses || 0) + good; r.last_used_at = new Date().toISOString();
     await sb.from('launch_templates').update({ uses: r.uses, last_used_at: r.last_used_at }).eq('id', r.id);
-    toast('Launched ' + good + ' campaign(s), paused. Press Sync now to see them in FB LIVE.', 'ok', 6000);
+    toast('Launched ' + good + ' campaign(s), ' + (ltCur.active ? 'switched on' : 'paused') + '. Press Sync now to see them in FB LIVE.', 'ok', 6000);
   }
   ltPaintPreview();
 };

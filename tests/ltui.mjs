@@ -181,7 +181,7 @@ ok('текст мови правиться й зберігається в шаб
 const dup = await page.evaluate(async () => {
   __calls.length = 0;
   ltPaintList(); ltOpen(1, true);
-  ltCur.picked = new Set(['222', '555']); ltCur.name = 'MPlayA-KG-22/11 001'; ltCur.camps = 3; ltCur.adCopies = 2;
+  ltCur.picked = new Set(['222', '555']); ltCur.name = 'MPlayA-KG-22/11 001'; ltCur.camps = 3;
   ltCur.pagesOf = { '222': [{ id: '88', name: 'Page A' }, { id: '99', name: 'Page B' }] }; ltCur.pageFor = { '222': '88' };
   ltRes = { '222': { checks: [] } };
   await ltPreview();
@@ -191,12 +191,13 @@ const dup = await page.evaluate(async () => {
   const inp = document.querySelectorAll('#lt-modal .lt-ct .lt-ct-name')[1];
   inp.value = 'My custom name'; inp.dispatchEvent(new Event('input'));
   await ltLaunch();
-  return { names, calls: __calls.filter(c => !c.check).map(c => ({ n: c.name, p: c.page_id, k: c.overrides.ad_copies })) };
+  return { names, calls: __calls.filter(c => !c.check).map(c => ({ n: c.name, p: c.page_id, k: c.overrides.ad_copies, a: c.overrides.active })), live: await (async () => { ltCur.active = true; ltPvNode('c'); const t = document.querySelector('#lt-modal .lt-x-act').innerText; const btn = document.querySelector('#lt-modal .lt-btn.is-go').innerText; __calls.length = 0; ltRes = { '222': { checks: [] } }; await ltLaunch(); const a = (__calls.find(c => !c.check) || {}).overrides; ltCur.active = false; return { t, btn, a: a && a.active }; })() };
 });
 ok('3 кампанії в кабінет, назви пронумеровані від 001', dup.names.join('|') === 'MPlayA-KG-22/11 001|MPlayA-KG-22/11 002|MPlayA-KG-22/11 003', dup.names);
 ok('кабінет в іншій валюті не потрапив', !dup.calls.some(c => c.p === undefined && false) && dup.calls.length === 3, dup.calls);
 ok('вибрана Сторінка й поправлена назва йдуть у запуск', dup.calls.every(c => c.p === '99') && dup.calls[1].n === 'My custom name', dup.calls);
-ok('копії оголошень передаються', dup.calls.every(c => c.k === 2), dup.calls);
+ok('копій оголошень більше немає — завжди 1, кампанії на паузі за замовчуванням', dup.calls.every(c => c.k === 1 && c.a === false), dup.calls);
+ok('тумблер «одразу увімкнені»: видно, кнопка Launch … live, у запуск іде active', /go live/.test(dup.live.t) && /live/.test(dup.live.btn) && dup.live.a === true, dup.live);
 
 /* Редактор: додати оголошення в адсет, дублювати адсет разом з його
    оголошеннями. Перегляд: правки оголошень лише для цього запуску. */

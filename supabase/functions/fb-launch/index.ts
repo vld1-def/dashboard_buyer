@@ -61,7 +61,7 @@ const CORS = {
 };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-const FN_VERSION = '2026-11-30.4';
+const FN_VERSION = '2026-11-30.5';
 const DEADLINE_MS = 120_000;
 const MAX_ADSETS = 20;
 const MAX_ADS = 60;
@@ -1239,9 +1239,20 @@ Deno.serve(async (req) => {
   if (timedOut) problems.push('ran out of time — the rest was not copied');
   if (sample.too_many) problems.push(sample.too_many);
 
+  /* «тумблер, щоб кампанії мали можливість публікуватись увімкненими
+     одразу». Створюємо, як і раніше, на паузі (поки все не зібрано, гроші
+     не йдуть), а наприкінці вмикаємо — лише якщо є хоч одне оголошення. */
+  let campStatus = 'PAUSED';
+  if (fromSpec && (body?.overrides || {}).active === true && newCamp) {
+    if (adsMade > 0) {
+      try { await graph('/' + newCamp, T.token, { status: 'ACTIVE' }, 'POST'); campStatus = 'ACTIVE'; }
+      catch (e) { problems.push('campaign left paused — Facebook did not switch it on: ' + String((e as Error).message).slice(0, 200)); }
+    } else problems.push('campaign left paused — no ads were made');
+  }
+
   return reply({
     ok: true, mode: fromSpec ? 'launch' : 'copy', target_account: tgt, campaign_id: newCamp,
-    name: newName || String(camp.name || ''), status: 'PAUSED',
+    name: newName || String(camp.name || ''), status: campStatus,
     adsets: { made: setsMade, of: Math.min(adsets.length, MAX_ADSETS) },
     ads: { made: adsMade, of: Math.min(ads.length, MAX_ADS) },
     complete: setsMade === Math.min(adsets.length, MAX_ADSETS)
