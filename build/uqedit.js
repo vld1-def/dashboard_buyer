@@ -669,7 +669,7 @@ function uqFxPaint() {
     </div>
     ${fx ? `<div class="uq-fx-tl" id="uq-fx-tl">
       <div class="uq-fx-ruler">${(() => { const st = uqFxStep(L), out = []; for (let x = 0; x <= L + 1e-6; x += st) out.push(`<span style="left:${pct(x)}">${+x.toFixed(1)}s</span>`); return out.join(''); })()}</div>
-      <div class="uq-fx-trk"><b>HOOK</b><div class="uq-fx-lane" id="uq-fx-lane-h"><div class="uq-fx-clip is-h" id="uq-fx-clip-h" style="left:0;width:${pct(uqFxN(fx) || L)}">
+      <div class="uq-fx-trk"><b>HOOK</b><div class="uq-fx-lane" id="uq-fx-lane-h"><div class="uq-fx-clip is-h" id="uq-fx-clip-h" style="left:0;width:${pct(uqFxN(fx) || L)}" onpointerdown="uqFxCut(event, null)" title="Drag left/right edge (or the clip itself) to cut the hook">
         <i class="uq-fx-hd is-l" title="Drag — cut the start of the hook" onpointerdown="uqFxCut(event,'from')"></i>✦ ${uqEsc(fx.name)}<span id="uq-fx-hlen">${uqFxA(fx) > 0 || uqFxB(fx) < (fx.dur || 0) - 0.05 ? ' · ' + uqFxA(fx).toFixed(1) + '–' + uqFxB(fx).toFixed(1) + ' s' : ''}</span>
         <i class="uq-fx-hd is-r" title="Drag — cut the end of the hook" onpointerdown="uqFxCut(event,'to')"></i></div></div></div>
       <div class="uq-fx-trk"><b>VIDEO</b><div class="uq-fx-lane" id="uq-fx-lane-v">
@@ -724,13 +724,17 @@ window.uqFxCut = function (e, side) {
   e.preventDefault(); e.stopPropagation();
   const lane = document.getElementById('uq-fx-lane-h'); if (!lane || !uqFx) return;
   const z = parseFloat(getComputedStyle(document.body).zoom) || 1, w = lane.getBoundingClientRect().width / z;
+  /* Схопив сам кліп, а не ручку: ближче до лівого краю — ріжемо початок,
+     інакше — кінець («тягну, щоб зменшити тривалість»). */
+  if (!side) { const c = e.currentTarget.getBoundingClientRect(); side = (e.clientX - c.left) < c.width * 0.25 ? 'from' : 'to'; }
+  document.body.classList.add('uq-fx-dragging');
   const x0 = e.clientX, L = uqFxLen(), a0 = uqFxA(uqFx), b0 = uqFxB(uqFx);
   const mv = ev => {
     const ds = (ev.clientX - x0) / z / w * L;
     if (side === 'from') uqFxSetK('from', a0 + ds, true); else uqFxSetK('to', b0 + ds, true);
     uqFxPv.t = side === 'from' ? 0 : Math.max(0, uqFxN(uqFx) - 0.3);
   };
-  const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); uqFxPaint(); };
+  const up = () => { document.body.classList.remove('uq-fx-dragging'); window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); uqFxPaint(); };
   window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
 };
 window.uqFxScrub = function (e) {

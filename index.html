@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 30.11 11:09">
+  <meta name="build" content="build 30.11 11:24">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9478,6 +9478,12 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
 .uq-fx-hd.is-l{left:-1px}.uq-fx-hd.is-r{right:-1px}
 .uq-fx-hd::after{content:'';position:absolute;left:3px;top:30%;bottom:30%;width:3px;border-left:1px solid rgba(0,0,0,.45);border-right:1px solid rgba(0,0,0,.45)}
 .uq-fx-ruler span{white-space:nowrap}
+.uq-fx-clip.is-h{cursor:ew-resize}
+.uq-fx-hd{width:14px;background:#38bdf8}
+.uq-fx-hd.is-l{left:-2px}.uq-fx-hd.is-r{right:-2px}
+.uq-fx-hd::after{left:5px}
+.uq-fx-hd:hover{background:#7dd3fc}
+body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select:none!important}
   </style>
   <link rel="stylesheet" href="tw.css?v=78b84dcb27">
 </head>
@@ -9738,7 +9744,7 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 30.11 11:09</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 30.11 11:24</div>
     </div>
   </aside>
 
@@ -47710,7 +47716,7 @@ function uqFxPaint() {
     </div>
     ${fx ? `<div class="uq-fx-tl" id="uq-fx-tl">
       <div class="uq-fx-ruler">${(() => { const st = uqFxStep(L), out = []; for (let x = 0; x <= L + 1e-6; x += st) out.push(`<span style="left:${pct(x)}">${+x.toFixed(1)}s</span>`); return out.join(''); })()}</div>
-      <div class="uq-fx-trk"><b>HOOK</b><div class="uq-fx-lane" id="uq-fx-lane-h"><div class="uq-fx-clip is-h" id="uq-fx-clip-h" style="left:0;width:${pct(uqFxN(fx) || L)}">
+      <div class="uq-fx-trk"><b>HOOK</b><div class="uq-fx-lane" id="uq-fx-lane-h"><div class="uq-fx-clip is-h" id="uq-fx-clip-h" style="left:0;width:${pct(uqFxN(fx) || L)}" onpointerdown="uqFxCut(event, null)" title="Drag left/right edge (or the clip itself) to cut the hook">
         <i class="uq-fx-hd is-l" title="Drag — cut the start of the hook" onpointerdown="uqFxCut(event,'from')"></i>✦ ${uqEsc(fx.name)}<span id="uq-fx-hlen">${uqFxA(fx) > 0 || uqFxB(fx) < (fx.dur || 0) - 0.05 ? ' · ' + uqFxA(fx).toFixed(1) + '–' + uqFxB(fx).toFixed(1) + ' s' : ''}</span>
         <i class="uq-fx-hd is-r" title="Drag — cut the end of the hook" onpointerdown="uqFxCut(event,'to')"></i></div></div></div>
       <div class="uq-fx-trk"><b>VIDEO</b><div class="uq-fx-lane" id="uq-fx-lane-v">
@@ -47765,13 +47771,17 @@ window.uqFxCut = function (e, side) {
   e.preventDefault(); e.stopPropagation();
   const lane = document.getElementById('uq-fx-lane-h'); if (!lane || !uqFx) return;
   const z = parseFloat(getComputedStyle(document.body).zoom) || 1, w = lane.getBoundingClientRect().width / z;
+  /* Схопив сам кліп, а не ручку: ближче до лівого краю — ріжемо початок,
+     інакше — кінець («тягну, щоб зменшити тривалість»). */
+  if (!side) { const c = e.currentTarget.getBoundingClientRect(); side = (e.clientX - c.left) < c.width * 0.25 ? 'from' : 'to'; }
+  document.body.classList.add('uq-fx-dragging');
   const x0 = e.clientX, L = uqFxLen(), a0 = uqFxA(uqFx), b0 = uqFxB(uqFx);
   const mv = ev => {
     const ds = (ev.clientX - x0) / z / w * L;
     if (side === 'from') uqFxSetK('from', a0 + ds, true); else uqFxSetK('to', b0 + ds, true);
     uqFxPv.t = side === 'from' ? 0 : Math.max(0, uqFxN(uqFx) - 0.3);
   };
-  const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); uqFxPaint(); };
+  const up = () => { document.body.classList.remove('uq-fx-dragging'); window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); uqFxPaint(); };
   window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
 };
 window.uqFxScrub = function (e) {
