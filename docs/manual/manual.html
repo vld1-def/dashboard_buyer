@@ -17,6 +17,7 @@ body { margin: 0; font: 10.2pt/1.55 Inter, 'DejaVu Sans', sans-serif; color: var
 h1, h2, h3 { line-height: 1.2; margin: 0; letter-spacing: -.01em; }
 h1 { font-size: 22pt; font-weight: 800; }
 h2 { font-size: 13pt; font-weight: 750; margin: 16px 0 6px; break-after: avoid; }
+h3 { font-size: 11pt; font-weight: 750; margin: 12px 0 5px; break-after: avoid; color: #4c1d95; }
 p { margin: 0 0 7px; }
 ul, ol { margin: 0 0 8px; padding-left: 18px; }
 li { margin: 2px 0; }
@@ -106,7 +107,7 @@ td:first-child { font-weight: 700; white-space: nowrap; }
     <li><a href="#cadd">Як додати в CRM</a><small>кабінет · воронка · апка · PWA · домен · офер · файли</small></li>
     <li><a href="#c4">Dashboard — головна</a></li>
     <li><a href="#c5">FB LIVE — кабінети наживо</a><small>найважливіший розділ</small></li>
-    <li><a href="#c6">Rules, Pages, Templates, Stat. Day</a></li>
+    <li><a href="#c6">Rules, Pages, Templates (автозалив), Stat. Day</a></li>
     <li><a href="#c7">Creative Analyzer і Унікалізатор</a><small>кожна кнопка · картка креативу</small></li>
     <li><a href="#c8">Heatmap, Report Builder, Domains, Expenses, Posts</a></li>
     <li><a href="#c9">Data hub і Sheets</a></li>
@@ -150,7 +151,7 @@ td:first-child { font-weight: 700; white-space: nowrap; }
     <div>Ранок</div><div><b>FB LIVE → статус Banned.</b> Що забанилось за ніч. Потім <b>Running</b>: чи всі кабінети крутять, у кого закінчується ліміт (кільце в панелі кабінета). Перевір Telegram — туди приходять бани й «тиша» (кабінет, який перестав крутити).</div>
     <div>Ранок</div><div><b>Stat. Day</b> у FB LIVE → календар на вчора: скільки вчора пішло по гео, кабінетах, воронках і креативах.</div>
     <div>Вдень</div><div><b>FB LIVE</b> — після <span class="ui">Sync</span> дивишся спенд і ліди по кабінетах, розгортаєш кабінет до кампаній та оголошень і вимикаєш те, що не працює. Правила (розділ 7) роблять частину цього самі.</div>
-    <div>Вдень</div><div><b>Запуски.</b> Нові кампанії — через <span class="ui">Templates</span> у FB LIVE. Креативи на тест — через чергу в <b>Creative Analyzer</b>, унікалізація — в <b>Uniqueizer</b>.</div>
+    <div>Вдень</div><div><b>Запуски.</b> Нові кампанії — автозаливом через <span class="ui">Templates</span> у FB LIVE: шаблон → кабінети → вікно запуску (розділ 7). Креативи на тест — через чергу в <b>Creative Analyzer</b>, унікалізація — в <b>Uniqueizer</b>.</div>
     <div>Вдень</div><div><b>Коментарі.</b> <span class="ui">Comments</span> у панелі кабінета або <span class="ui">Pages</span>. Нові коментарі приходять і в Telegram.</div>
     <div>Вечір</div><div><b>Add data</b>: завантажуєш звіт Facebook і Keitaro за день. Тільки після цього цифри з'являться на Dashboard, у Heatmap і в Report Builder.</div>
     <div>Вечір</div><div><b>Dashboard</b> — спенд, депозити, профіт і план на місяць. <span class="ui">Daily Reports</span> у нижній панелі — денний звіт, якщо команда його веде.</div>
@@ -422,7 +423,7 @@ td:first-child { font-weight: 700; white-space: nowrap; }
 
 <!-- ═════════ 6 ═════════ -->
 <section class="ch" id="c6">
-  <div class="ch-head"><span class="ch-n">07</span><div><h1>Rules, Pages, Templates, Stat. Day</h1><p>Інструменти FB LIVE</p></div></div>
+  <div class="ch-head"><span class="ch-n">07</span><div><h1>Rules, Pages, Templates (автозалив), Stat. Day</h1><p>Інструменти FB LIVE</p></div></div>
   <h2>Rules — правила автовимкнення</h2>
   <p>Правило — це «якщо оголошення витратило понад X і метрика гірша за Y — вимкнути». Перевіряє їх сервер за розкладом, тож вкладку можна закрити. Метрики: Cost per link click, Cost per lead, CPM, Spend today, Link CTR, Leads, Cost per registration, Cost per purchase та інші.</p>
   <figure><img src="shots/04f-rules.png" alt=""><figcaption>Панель правил праворуч: <span class="ui">+ Rule</span> — нове правило, <span class="ui">Check now</span> — перевірити негайно, нижче — журнал останніх дій.</figcaption></figure>
@@ -433,13 +434,82 @@ td:first-child { font-weight: 700; white-space: nowrap; }
   <div class="note warn"><b>CTR — не той, що в Ads Manager</b>Ми міряємо <b>Link CTR</b> — лише переходи за посиланням. «CTR (all)» у Facebook рахує будь-які кліки й у рази більший. Поріг, виставлений «на око» з Ads Manager, вимкне майже все.</div>
   <h2>Pages — сторінки й коментарі</h2>
   <p>Список сторінок (фанок), до яких дотягуються твої токени, і коментарі під їхніми постами. Сторінки з новими коментарями відкриваються першими. Ті самі коментарі приходять у Telegram з підписом, з якої сторінки.</p>
-  <h2>Templates — шаблони запуску</h2>
+  <h2>Templates — автозалив із шаблонів</h2>
+  <p>Шаблон — знімок робочої кампанії. З нього CRM створює таку саму кампанію в будь-якій кількості кабінетів: з адсетами, таргетингом, креативами, мовами й URL-параметрами. Сам залив іде через офіційний Marketing API.</p>
+
+  <h3>1. Зберегти кампанію як шаблон</h3>
   <ol class="steps">
-    <li>Відміть галочкою робочу кампанію у FB LIVE і на смузі вибору натисни <span class="ui">☆ Template</span> — CRM збереже знімок кампанії: адсети, таргетинг, піксель або апку, креативи. Шаблон живе далі, навіть якщо кабінет-зразок забанили.</li>
-    <li><span class="ui">Templates</span> → вибери шаблон → <span class="ui">Launch</span> → відміть кабінети; за потреби зміни назву, бюджет і гео.</li>
-    <li><span class="ui">Check</span> — для кожного кабінета видно, чи бачить він сторінку поста, піксель, апку, валюту. Саме на цьому запуски ламаються — тут це видно до запуску.</li>
-    <li><span class="ui">Launch paused</span> — кампанія створюється в кожному кабінеті <b>на паузі</b>. Вмикаєш сам.</li>
+    <li>У FB LIVE відміть галочкою кампанію, що працює, і на смузі вибору натисни <span class="ui">☆ Template</span>.</li>
+    <li>CRM запам'ятає кампанію, адсети, таргетинг, піксель або апку з подією, оголошення з креативами, мови й URL-параметри. Шаблон живе далі, навіть якщо кабінет-зразок забанили.</li>
   </ol>
+
+  <h3>2. Редактор шаблону (✎ у списку Templates)</h3>
+  <ul>
+    <li><b>Ad sets</b> — гео, вік, платформи (Facebook, Instagram, Audience Network, Messenger, WhatsApp, Threads). <span class="ui">+ Ad</span> додає оголошення, дубль адсету — разом з його оголошеннями.</li>
+    <li><b>Ads</b> — назва, <span class="ui">Duplicate</span>, <span class="ui">Delete</span> (видалити зовсім; галочка лише пропускає оголошення).</li>
+  </ul>
+  <figure><img src="shots/07d-creative.png" alt=""><figcaption>Креатив оголошення: таби мов, відео зліва, поля на всю ширину, URL-параметри з макросами.</figcaption></figure>
+  <ul>
+    <li><b>Таби мов</b> (af_ZA, ru_RU…) — кожна мова має свій текст, заголовок і силку. Крапка на табі означає, що в цієї мови своє відео.</li>
+    <li><b>One video for all languages</b> — увімкнено: одне відео на всі мови; вимкнено: у табі кожної мови своє відео.</li>
+    <li><b>Відео зліва</b> — <span class="ui">⟳</span> замінити, <span class="ui">✕</span> прибрати. Порожнє поле — клік і залив. Без свого файлу береться відео шаблону (копіюється з кабінету-зразка, поки той живий).</li>
+    <li><b>Primary text</b> (з лічильником символів), <b>Headline</b>, <b>Button</b>, <b>Link</b>. Вибрана кнопка йде в оголошення. Для прілок посилання кнопки CRM сама ставить на магазин апки адсету.</li>
+    <li><span class="ui">▣ From library</span> — креатив з бібліотеки (і з Google Drive), <span class="ui">↑ Upload</span> — залити новий, <span class="ui">Copy text to all languages</span> — текст поточної мови в усі.</li>
+    <li><b>URL parameters</b> — кнопки <span class="ui">+ {acc}</span>, <span class="ui">+ {pixel}</span>, <span class="ui">+ {{campaign.name}}</span>… вставляють макрос туди, де курсор. Наші макроси підсвічені фіолетовим, макроси Facebook у подвійних дужках — блакитним.</li>
+    <li><span class="ui">Save</span> — зберегти шаблон.</li>
+  </ul>
+  <div class="note"><b>Макроси</b><code>{acc}</code> — ID кабінету, <code>{pixel}</code> — піксель адсету (або вибраний у вікні запуску). Працюють в URL-параметрах і в самій силці (PWA). Макроси Facebook <code>{{ad.name}}</code>, <code>{{placement}}</code>… CRM не чіпає.</div>
+
+  <h3>3. Запуск: крок Settings</h3>
+  <ol class="steps">
+    <li><span class="ui">Templates</span> → шаблон → <span class="ui">Launch</span>.</li>
+    <li><b>Campaign name</b> (це й шаблон назви), <b>Budget / day</b>, <b>Countries</b>, <b>Start</b> (свій календар; порожньо — старт, щойно увімкнеш), <b>Campaigns per cabinet</b> — скільки кампаній іде в кожен кабінет.</li>
+    <li>Відміть кабінети. Кабінет в іншій валюті позначений і не піде.</li>
+    <li><span class="ui">Check</span> — для кожного кабінету видно, чи бачить він сторінку, піксель, апку, валюту. Кабінет з проблемою в запуск не потрапить.</li>
+    <li>Далі — вікно запуску.</li>
+  </ol>
+
+  <h3>4. Вікно запуску</h3>
+  <figure><img src="shots/07a-launch-all.png" alt=""><figcaption>Три колонки: кабінети · структура · налаштування вибраного. Тут вибрано адсет для всіх кабінетів.</figcaption></figure>
+  <ul>
+    <li><b>Зверху</b> — шлях (шаблон › Campaign › Ad set), список <b>Apply to</b> (усі кабінети або один), <span class="ui">Start over</span>.</li>
+    <li><b>Кабінети</b> (зліва). <b>All cabinets</b> — правки для всіх. Клік по кабінету — правки <b>лише для нього</b>. Під назвою — гео, ID і апка; крапка: зелена — готовий, жовта — немає апки, фіолетова — у кабінету свої оголошення. Після запуску тут статус: «1/1 launched · 3/3 ads».</li>
+    <li><span class="ui">↻ Apps</span> — заново спитати Facebook, які апки доступні кожному кабінету (після того як пошарив нові прілки). <span class="ui">Auto apps</span> — дати кожному кабінету без апки апку його гео.</li>
+    <li><b>Структура</b> (посередині) — Campaign → Ad set → оголошення. Перемикач біля оголошення вмикає або вимикає його в цьому запуску (у вибраному кабінеті — лише в ньому). <span class="ui">+ Ad</span> — нове оголошення.</li>
+  </ul>
+  <h3>Налаштування: Campaign</h3>
+  <figure><img src="shots/07b-launch-one.png" alt=""><figcaption>Вибрано один кабінет: його назва, бюджет, сторінка і силка з уже підставленими {acc} та {pixel}.</figcaption></figure>
+  <ul>
+    <li><b>Тумблер «Campaigns go live right away»</b>. Вимкнено (типово) — кампанії створюються на паузі, адсети й оголошення увімкнені. Увімкнено — кампанія вмикається одразу після того, як створились її оголошення; кнопка внизу стає <span class="ui">Launch N live</span>. Якщо жодне оголошення не створилось — кампанія лишається на паузі.</li>
+    <li><b>Шаблон назви</b> + <span class="ui">Apply names</span>: <code>{app}</code> — KTID апки кабінету, <code>{acc}</code> — ID кабінету, <code>{geo}</code>, <code>{cab}</code> — назва кабінету, <code>{date}</code>, <code>{n}</code> — 001, 002…</li>
+    <li><b>Auto numbering</b> — увімкнено: однаковим назвам додається 001, 002…; вимкнено: назва рівно за шаблоном.</li>
+    <li>Таблиця кабінетів: <b>Page</b>, <b>Budget/day</b> (свій для кабінету), <b>Campaign name</b> (можна поправити вручну), статус. Під кожним — силка, як піде у Facebook.</li>
+    <li>Галочки в таблиці + смуга зверху — змінити Page чи бюджет одразу кільком кабінетам.</li>
+  </ul>
+  <h3>Налаштування: Ad set</h3>
+  <ul>
+    <li>Гео, вік, платформи — лише показані (міняються в редакторі шаблону).</li>
+    <li>Для всіх кабінетів — таблиця <b>App · Event · Pixel</b>. Для одного кабінету — його апка, подія й піксель.</li>
+    <li><b>App</b> — список апок, які Facebook дає цьому кабінету, або <span class="ui">Search Google Play / App ID</span>: назва, package чи посилання. Кабінет без апки (NO APP) у запуск не йде.</li>
+  </ul>
+  <h3>Налаштування: Ad</h3>
+  <figure><img src="shots/07c-launch-ad.png" alt=""><figcaption>Оголошення у вікні запуску — той самий редактор креативу, що й у шаблоні.</figcaption></figure>
+  <ul>
+    <li><b>All cabinets</b> — напис «Editing all cabinets»: правка йде в усі кабінети.</li>
+    <li><b>Вибрано кабінет</b> — «Editing only KG 1»: креатив, тексти, кнопка, назва, перемикачі — лише для нього. Кабінет, де нічого не міняв, і далі бере спільні оголошення. <span class="ui">Back to shared</span> — скинути правки кабінету.</li>
+    <li><span class="ui">Save to template</span> (лише для All cabinets) — зберегти правки оголошень і в шаблон. Без нього правки діють тільки на цей запуск.</li>
+  </ul>
+
+  <h3>5. Запуск і результат</h3>
+  <ul>
+    <li><span class="ui">Launch N ready</span> — у запуск ідуть лише готові кабінети, <b>по 3 одночасно</b>; кампанії одного кабінету — по черзі. Внизу — смуга прогресу, <span class="ui">Stop</span> зупиняє після поточної кампанії.</li>
+    <li>Відео заливаються в кабінет паралельно; відео, вже залите туди попереднім запуском, береться готовим — повторні запуски швидші.</li>
+    <li>Статус кабінету: <b>зелений</b> — усе створено; <b>жовтий</b> — частина оголошень або креатив замінено (наприклад «YOUR creative was refused»); <b>червоний</b> — 0 оголошень чи помилка. Наведи мишку — видно причину.</li>
+    <li>Після запуску натисни <span class="ui">Sync now</span> у FB LIVE, щоб побачити нові кампанії.</li>
+  </ul>
+  <div class="note"><b>Вікно пам'ятає, де ти зупинився</b>Закрив вікно (×, Esc) чи навіть перезавантажив сторінку — <span class="ui">Templates</span> відкриє той самий крок, кабінет, апки, назви й правки. <span class="ui">Start over</span> — почати з шаблону з нуля. Пам'ять — у цьому браузері.</div>
+  <div class="note warn"><b>Прілки: апку пошарили, а її немає</b>Натисни <span class="ui">↻ Apps</span>. Не з'явилась — введи package апки в <span class="ui">Search Google Play / App ID</span>. Автопошук бачить лише апки з вікна Apps.</div>
+  <div class="note warn"><b>Multi-advertiser ads</b>CRM вимикає його на кожному креативі. Якщо Facebook відмовив — у попередженнях буде «untick it in Ads Manager», зніми галочку вручну.</div>
   <h2>Stat. Day — цифри за день</h2>
   <p>Одна таблиця за день з групуванням: гео / кабінет / воронка / креатив. Сьогодні — живі дані з останнього Sync; минулі дні — календарем. Зручно вранці подивитися вчорашній день, не чекаючи Add data.</p>
   <figure><img src="shots/04h-statday.png" alt=""></figure>
