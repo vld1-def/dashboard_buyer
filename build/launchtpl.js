@@ -1025,11 +1025,18 @@ function ltPaintPreview() {
    «кнопку Library заміни на History — історія: коли останній раз був
    автозалив, яке гео, на який кабінет». Кожна створена (чи невдала)
    кампанія — рядок у launch_log; History показує їх по днях. */
+function ltLogGeo() {
+  const ov = ltOverrides();
+  if (Array.isArray(ov.countries) && ov.countries.length) return ov.countries.join(', ');
+  return String(ltCur.r.geo || (ltCur.s.countries || [])[0] || '').toUpperCase();
+}
 function ltLog(id, name, r) {
   try {
     const j = (r && r.j) || {}, t = ltCabT(id);
     sb.from('launch_log').insert([{ team_name: typeof currentTeam !== 'undefined' ? currentTeam : null,
-      template_id: ltCur.r.id, template_name: ltCur.r.name, geo: ltCabGeo(id) || ltCur.r.geo || '',
+      /* Гео ЗАПУСКУ (Countries з кроку Settings або шаблону), а не гео,
+         прив'язане до кабінета: «чому в історії TJ, якщо заливав темплейт під KG». */
+      template_id: ltCur.r.id, template_name: ltCur.r.name, geo: ltLogGeo(),
       account_id: id, account_name: t.name || t.fbName || '', campaign_id: j.campaign_id || null,
       campaign_name: j.name || name, ok: !!(r && r.ok), live: j.status === 'ACTIVE',
       ads_made: j.ads ? j.ads.made : null, ads_of: j.ads ? j.ads.of : null,

@@ -492,7 +492,7 @@ ok('у списку шаблонів History замість Library', hist.btn.i
 ok('History: час, гео, кабінет, кампанія, шаблон і результат', /KG/.test(hist.txt) && /Cab 222/.test(hist.txt) && /MPlay_KG_1/.test(hist.txt)
   && /live · 3\/3 ads/.test(hist.txt) && /0\/2 ads/.test(hist.txt), hist.txt);
 ok('History: останній залив по кожному гео', /KG/.test(hist.chips) && /TJ/.test(hist.chips) && /last/.test(hist.chips), hist.chips);
-ok('кожен запуск пише рядок історії (кабінет, гео, шаблон, кампанія)', hist.logged.length === 1 && hist.logged[0].account_id === '222'
+ok('кожен запуск пише рядок історії (кабінет, гео, шаблон, кампанія)', hist.logged.length === 1 && hist.logged[0].account_id === '222' && hist.logged[0].geo === 'KG'
   && hist.logged[0].template_name && hist.logged[0].campaign_name && hist.logged[0].ok === true, hist.logged);
 
 await done(browser, srv, errs);
