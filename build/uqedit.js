@@ -32,7 +32,7 @@ const uqEsc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uqId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
-window.uqPostNeeded = () => uqOv.length > 0 || uqEnds.length > 0;
+window.uqPostNeeded = () => uqOv.length > 0 || uqEnds.length > 0 || !!(typeof uqFx !== 'undefined' && uqFx);
 
 /* ── блок у вікні ── */
 function uqExtraMount() {
@@ -97,6 +97,13 @@ function uqExtraPaint() {
         <button type="button" class="uqx-btn" onclick="uqLibOpen('hook')">Library</button>
         ${typeof uqCover !== 'undefined' && uqCover ? '<button type="button" class="uqx-btn" onclick="uqHookSave()">Save to library</button>' : ''}
       </div>
+    </div>
+    <div class="uqx-row uqx-fx">
+      <div class="uqx-h"><b>Hook over video</b><span>an effect on top of the start (snow, flash, glitch…) — the video shows through</span></div>
+      <div class="uqx-list">${uqFx ? `<span class="uqx-chip"><i class="uqx-v">✦</i><b title="${uqEsc(uqFx.name)}">${uqEsc(uqFx.name)}</b>
+        <small>${uqFx.start ? 'video from ' + uqFx.start.toFixed(1) + ' s' : 'video from 0 s'} · ${uqFxKeyName(uqFx)}</small>
+        <button type="button" title="Edit" onclick="uqFxOpen()">✎</button><button type="button" title="Remove" onclick="uqFxDrop()">×</button></span>` : '<em>none</em>'}</div>
+      <div class="uqx-acts"><button type="button" class="uqx-btn" onclick="uqFxOpen()">${uqFx ? 'Edit' : '+ Add'}</button></div>
     </div>`;
   const slot = document.getElementById('uqx-hook-slot');
   if (slot && cov) slot.appendChild(cov);
@@ -175,8 +182,9 @@ window.uqHookSave = async function () {
   catch (e) { toast('Not saved: ' + e.message, 'error'); }
 };
 
-window.uqLibOpen = async function (role) {
-  uqLibRole = role;
+let uqLibTarget = '';
+window.uqLibOpen = async function (role, target) {
+  uqLibRole = role; uqLibTarget = target || '';
   let el = document.getElementById('uq-lib');
   if (!el) {
     el = document.createElement('div');
@@ -243,6 +251,7 @@ window.uqLibChoose = async function (id) {
     const f = new File([blob], r.name || r.path.split('/').pop(), { type: blob.type || (r.kind === 'video' ? 'video/mp4' : 'image/png') });
     if (uqLibRole === 'overlay') await uqOvAdd(null, f);
     else if (uqLibRole === 'ending') await uqEndAdd(null, f);
+    else if (uqLibTarget === 'fx') await uqFxSet(f);
     else if (typeof uqCoverPick === 'function') { await uqCoverPick({ target: { files: [f] } }); uqExtraPaint(); }
     step.done('Added: ' + f.name, 'ok');
     uqLibClose();
@@ -350,6 +359,33 @@ function uqPostArgs(v, out, opt) {
   const args = ['-i', 'pp_in.mp4'];
   const fc = [];
   let last = '[0:v]', n = 1;
+  /* ХУК ПОВЕРХ ВІДЕО: наше відео зсунуте на start (до того — чорне під
+     хуком), хук без фону (зелений → colorkey, чорний → colorkey по
+     чорному) і з плавним зникненням лягає зверху. Звук нашого відео
+     зсувається разом із ним. */
+  let aSrc = '[0:a]', aFx = '';
+  if (uqFx && out) {
+    const W = out.w, H = out.h, S = Math.max(0, +uqFx.start || 0);
+    const fi = n++;
+    args.push('-i', 'fx.' + uqFx.ext);
+    fc.push(S > 0 ? `[0:v]tpad=start_duration=${S.toFixed(2)}:start_mode=add:color=black[fb]` : `[0:v]null[fb]`);
+    const key = uqFxKey(uqFx);
+    const kf = key === 'green' ? `,colorkey=0x00FF00:${uqFx.sim.toFixed(2)}:${uqFx.soft.toFixed(2)}`
+      : key === 'black' ? `,colorkey=0x000000:${uqFx.sim.toFixed(2)}:${uqFx.soft.toFixed(2)}` : '';
+    const D = uqFx.dur || 0, F = Math.min(uqFx.fade || 0, D);
+    const fd = D && F > 0 ? `,fade=t=out:st=${(D - F).toFixed(2)}:d=${F.toFixed(2)}:alpha=1` : '';
+    fc.push(`[${fi}:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,fps=30,format=rgba${kf}${fd}[fxk]`);
+    fc.push(`[fb][fxk]overlay=0:0:eof_action=pass:format=auto[fxo]`);
+    last = '[fxo]';
+    if (!opt.noAudio) {
+      const ms = Math.round(S * 1000);
+      const af = 'aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo';
+      fc.push(`[0:a]${af}${ms ? `,adelay=${ms}|${ms}` : ''}[fa0]`);
+      if (uqFx.snd === 'both' && !opt.fxSilent) { fc.push(`[${fi}:a]${af}[fha]`, `[fa0][fha]amix=inputs=2:duration=longest:normalize=0[fa]`); }
+      else fc.push(`[fa0]anull[fa]`);
+      aSrc = '[fa]'; aFx = '[fa]';
+    }
+  }
   uqOv.forEach((o, i) => {
     args.push('-i', 'ov' + i + '.png');
     const jx = o.jit ? Math.round((Math.random() * 2 - 1) * 6) : 0;
@@ -390,14 +426,19 @@ function uqPostArgs(v, out, opt) {
         args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100');
         ea = `[${ni}:a]atrim=0:${(end.dur || UQ_END_IMG_SEC).toFixed(2)},asetpts=PTS-STARTPTS,${af}[ea]`;
       }
-      fc.push(`[0:a]${af}[ma]`, ea, '[ma][ea]concat=n=2:v=0:a=1[aout]');
+      fc.push(`${aSrc}${aSrc === '[0:a]' ? af : 'anull'}[ma]`, ea, '[ma][ea]concat=n=2:v=0:a=1[aout]');
     }
     args.push('-filter_complex', fc.join(';'), '-map', '[vout]', '-map', opt.noAudio ? '0:a?' : '[aout]');
     args.push('-c:a', 'aac', '-b:a', '128k');
   } else {
-    if (fc.length) { args.push('-filter_complex', fc.join(';').replace(/\[b(\d+)\]$/, '[vout]'), '-map', '[vout]'); }
-    else args.push('-map', '0:v');
-    args.push('-map', '0:a?', '-c:a', 'copy');
+    if (fc.length) {
+      let g = fc.join(';');
+      if (/\[b(\d+)\]$/.test(g)) g = g.replace(/\[b(\d+)\]$/, '[vout]');
+      else g = g + ';' + last + 'null[vout]';
+      args.push('-filter_complex', g, '-map', '[vout]');
+    } else args.push('-map', '0:v');
+    if (aFx) args.push('-map', aFx, '-c:a', 'aac', '-b:a', '128k');
+    else if (!opt.noAudio || !uqFx) args.push('-map', '0:a?', '-c:a', 'copy');
   }
   args.push('-c:v', 'libx264', '-preset', opt.preset || 'veryfast', '-crf', String(opt.quality || 20), '-pix_fmt', 'yuv420p');
   // Метадані — з першого проходу: там уже стоїть вибране в «Metadata».
@@ -413,10 +454,11 @@ function uqPostArgs(v, out, opt) {
 
 window.uqPostPass = async function (ffw, data, v, out, opt0) {
   const opt = Object.assign({ quality: 20, preset: 'veryfast' }, opt0 || {});
-  const sig = uqOv.map(o => o.id).join(',') + '|' + uqEnds.map(e => e.id).join(',');
+  const sig = uqOv.map(o => o.id).join(',') + '|' + uqEnds.map(e => e.id).join(',') + '|' + (uqFx ? uqFx.id : '');
   if (ffw.__uqPost !== sig) {
     for (let i = 0; i < uqOv.length; i++) await ffw.writeFile('ov' + i + '.png', uqOv[i].data.slice(0));
     for (let i = 0; i < uqEnds.length; i++) await ffw.writeFile('end' + i + '.' + uqEnds[i].ext, uqEnds[i].data.slice(0));
+    if (uqFx) await ffw.writeFile('fx.' + uqFx.ext, uqFx.data.slice(0));
     ffw.__uqPost = sig;
   }
   await ffw.writeFile('pp_in.mp4', data.slice(0));
@@ -425,7 +467,7 @@ window.uqPostPass = async function (ffw, data, v, out, opt0) {
   let code = await run(opt);
   // Немає звуку в основному відео або в кінцівці — пробуємо без них.
   if (code !== 0 && /matches no streams|\[0:a\]|Stream specifier ':a'/i.test(log())) code = await run(Object.assign({}, opt, { noAudio: true }));
-  else if (code !== 0 && /a\]|audio/i.test(log())) code = await run(Object.assign({}, opt, { endSilent: true }));
+  else if (code !== 0 && /a\]|audio/i.test(log())) code = await run(Object.assign({}, opt, { endSilent: true, fxSilent: true }));
   if (code !== 0 && /filter_units|bitstream filter/i.test(log())) {
     if (typeof uqNoBsf !== 'undefined') uqNoBsf = true;
     code = await run(opt);
@@ -457,4 +499,281 @@ if (typeof uqCoverClear === 'function' && !uqCoverClear.__uqx) {
   const c0 = uqCoverClear;
   window.uqCoverClear = function () { const r = c0.apply(this, arguments); uqExtraPaint(); return r; };
   window.uqCoverClear.__uqx = true;
+}
+
+/* ═══════════ ХУК ПОВЕРХ ВІДЕО ═══════════
+   «є ефект снігу, який через 2 секунди пропадає і видно наш креатив —
+   виставляти, з котрої секунди підставляти креатив під хук; повзунком
+   або руками на доріжці; бібліотека хуків; превʼю в реальному часі».
+
+   Хук (відео) лягає ПОВЕРХ нашого відео. Наше відео стартує на `start`
+   секунді (до того під хуком чорне), фон хука прибирається: зелений —
+   хромакей, чорний — ключ по чорному (сніг, спалахи, іскри), «Auto»
+   вгадує з першого кадру. Наприкінці хук плавно зникає (`fade`).
+   Превʼю — два <video> і canvas: той самий ключ рахується в браузері по
+   пікселях, тож видно те, що вийде, ще до кодування. Кодування — у
+   другому проході ffmpeg (uqPostArgs). */
+let uqFx = null;   // { id, name, data, ext, url, dur, key, sim, soft, start, fade, snd, auto }
+const uqFxKey = fx => fx.key === 'auto' ? (fx.auto || 'none') : fx.key;
+const uqFxKeyName = fx => ({ none: 'full frame', green: 'green removed', black: 'black removed' })[uqFxKey(fx)] || '';
+
+/* Яким фоном хук — з першого кадру: багато зеленого → green, темний → black. */
+function uqFxGuess(url) {
+  return new Promise(res => {
+    const v = document.createElement('video');
+    v.muted = true; v.preload = 'auto'; v.playsInline = true; v.src = url;
+    const done = k => { try { v.removeAttribute('src'); v.load(); } catch (e) {} res(k); };
+    v.onloadeddata = () => { v.currentTime = Math.min(0.2, (v.duration || 1) / 4); };
+    v.onseeked = () => {
+      try {
+        const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+        const g = c.getContext('2d'); g.drawImage(v, 0, 0, 64, 64);
+        const d = g.getImageData(0, 0, 64, 64).data;
+        let gr = 0, dk = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          const r = d[i], gg = d[i + 1], b = d[i + 2];
+          if (gg > 90 && gg - Math.max(r, b) > 50) gr++;
+          if (Math.max(r, gg, b) < 40) dk++;
+        }
+        const n = d.length / 4;
+        done(gr / n > 0.3 ? 'green' : dk / n > 0.4 ? 'black' : 'none');
+      } catch (e) { done('none'); }
+    };
+    v.onerror = () => done('none');
+    setTimeout(() => done('none'), 6000);
+  });
+}
+
+window.uqFxSet = async function (f) {
+  if (!f) return;
+  if (!/^video\//.test(f.type) && !/\.(mp4|mov|webm|m4v)$/i.test(f.name)) { toast('Pick a video for the hook', 'warn'); return; }
+  const url = URL.createObjectURL(f);
+  const prev = uqFx;
+  uqFx = { id: uqId(), name: f.name, data: new Uint8Array(await f.arrayBuffer()), url,
+           ext: (f.name.split('.').pop() || 'mp4').toLowerCase().slice(0, 5), dur: await uqVideoDur(url),
+           key: prev ? prev.key : 'auto', sim: prev ? prev.sim : 0.3, soft: prev ? prev.soft : 0.15,
+           start: prev ? prev.start : 0, fade: prev ? prev.fade : 0.4, snd: prev ? prev.snd : 'creative' };
+  if (prev && prev.url) { try { URL.revokeObjectURL(prev.url); } catch (e) {} }
+  uqFx.auto = await uqFxGuess(url);
+  if (uqFx.dur && uqFx.start > uqFx.dur) uqFx.start = Math.round(uqFx.dur * 0.6 * 10) / 10;
+  uqExtraPaint();
+  if (document.getElementById('uq-fx')) uqFxPaint();
+};
+window.uqFxPick = async function (input) {
+  const f = input.files && input.files[0]; input.value = '';
+  if (!f) return;
+  await uqFxSet(f);
+  uqLibSave('hook', f).then(() => uqFxLibLoad(true)).catch(() => {});
+};
+window.uqFxDrop = function () {
+  if (uqFx && uqFx.url) { try { URL.revokeObjectURL(uqFx.url); } catch (e) {} }
+  uqFx = null; uqFxStop(); uqExtraPaint();
+  const el = document.getElementById('uq-fx'); if (el) el.classList.add('hidden');
+};
+
+/* ── бібліотека хуків у редакторі (та сама uq_clips, role = hook) ── */
+let uqFxLib = null;
+async function uqFxLibLoad(force) {
+  if (uqFxLib && !force) return;
+  try {
+    const { data, error } = await sb.from('uq_clips').select('*').eq('team_name', currentTeam).eq('role', 'hook')
+      .order('created_at', { ascending: false }).limit(60);
+    if (error) throw error;
+    uqFxLib = (data || []).filter(r => r.kind === 'video');
+    const paths = uqFxLib.map(r => r.path).filter(p => !uqLibUrls[p]);
+    if (paths.length) {
+      const { data: sg } = await sb.storage.from('launch-media').createSignedUrls(paths, 3600);
+      (sg || []).forEach(x => { if (x && x.path && x.signedUrl) uqLibUrls[x.path] = x.signedUrl; });
+    }
+  } catch (e) { uqFxLib = []; }
+  if (document.getElementById('uq-fx')) uqFxPaint();
+}
+window.uqFxFromLib = async function (id) {
+  const r = (uqFxLib || []).find(x => x.id === id); if (!r) return;
+  const step = toastStep(); step.say('Loading ' + (r.name || 'hook') + '…');
+  try {
+    const res = await fetch(uqLibUrls[r.path]); if (!res.ok) throw new Error('HTTP ' + res.status);
+    const blob = await res.blob();
+    await uqFxSet(new File([blob], r.name || r.path.split('/').pop(), { type: blob.type || 'video/mp4' }));
+    step.done('Hook: ' + (r.name || ''), 'ok');
+  } catch (e) { step.done('Not loaded: ' + e.message, 'error'); }
+};
+
+/* ── вікно редактора ── */
+window.uqFxOpen = function () {
+  let el = document.getElementById('uq-fx');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'uq-fx'; el.className = 'lt-modal uq-fx';
+    el.innerHTML = '<div class="lt-back" onclick="uqFxClose()"></div><div class="lt-card is-wide uq-fx-card"></div>';
+    document.body.appendChild(el);
+  }
+  el.classList.remove('hidden');
+  uqFxPaint();
+  uqFxLibLoad();
+};
+window.uqFxClose = function () { uqFxStop(); const el = document.getElementById('uq-fx'); if (el) el.classList.add('hidden'); uqExtraPaint(); };
+
+const uqFxLen = () => uqFx ? Math.max(uqFx.dur || 0, (uqFx.start || 0) + 2.5) : 4;
+function uqFxPaint() {
+  const card = document.querySelector('#uq-fx .uq-fx-card'); if (!card) return;
+  const fx = uqFx;
+  const lib = uqFxLib;
+  const L = uqFxLen();
+  const pct = s => (Math.max(0, Math.min(L, s)) / L * 100).toFixed(2) + '%';
+  const keyBtn = (k, t) => `<button type="button" class="${fx && fx.key === k ? 'on' : ''}" onclick="uqFxSetK('key','${k}')">${t}${k === 'auto' && fx && fx.key === 'auto' ? ' · ' + ({ none: 'none', green: 'green', black: 'black' })[fx.auto || 'none'] : ''}</button>`;
+  const sl = (k, label, min, max, step, unit) => `<label class="uq-fx-sl"><span>${label}</span>
+      <input type="range" min="${min}" max="${max}" step="${step}" value="${fx ? fx[k] : min}" oninput="uqFxSetK('${k}', +this.value, true)">
+      <em id="uq-fx-v-${k}">${fx ? (unit === '%' ? Math.round(fx[k] * 100) + '%' : (+fx[k]).toFixed(1) + ' ' + unit) : ''}</em></label>`;
+  const noVid = !(typeof uqFiles !== 'undefined' && uqFiles[0]);
+  card.innerHTML = `<div class="lt-head"><div><h3>Hook over video${fx ? ' · ' + uqEsc(fx.name) : ''}</h3>
+      <p>${fx ? (fx.dur ? fx.dur.toFixed(1) + ' s · ' : '') + 'the effect plays on top, your video shows through' : 'pick a hook from the library or upload one'}</p></div>
+      <div class="lt-head-r">${fx ? '<button type="button" class="lt-btn is-ghost" onclick="uqFxDrop()">Remove</button>' : ''}
+        <button type="button" class="lt-btn is-go" onclick="uqFxClose()">Done</button></div></div>
+    <div class="uq-fx-body">
+      <div class="uq-fx-lib">
+        <div class="uq-fx-h">Hooks${lib ? ' · ' + lib.length : ''}<span class="sp"></span><label class="lt-md-btn">+ Upload<input type="file" accept="video/*" hidden onchange="uqFxPick(this)"></label></div>
+        <div class="uq-fx-tiles">${lib === null ? '<em>loading…</em>' : lib.length ? lib.map(r => `<button type="button" class="uq-fx-tile${fx && fx.name === r.name ? ' on' : ''}" onclick="uqFxFromLib(${Number(r.id)})" title="${uqEsc(r.name || '')}">
+            <video src="${uqEsc(uqLibUrls[r.path] || '')}#t=0.6" muted preload="metadata" playsinline></video><span>${uqEsc((r.name || '').replace(/\.\w+$/, ''))}</span></button>`).join('')
+          : '<em>No hooks yet — upload a video (snow, flash, glitch…). It stays in the library.</em>'}</div>
+      </div>
+      <div class="uq-fx-pv">
+        <canvas id="uq-fx-cv" width="360" height="640"></canvas>
+        ${!fx ? '<div class="uq-fx-ph">Pick a hook</div>' : noVid ? '<div class="uq-fx-ph">Add a video to the uniqueizer to see it under the hook</div>' : ''}
+        <div class="uq-fx-ctl"><button type="button" id="uq-fx-play" onclick="uqFxToggle()">❚❚</button><span id="uq-fx-t">0.0 s</span><span class="sp"></span><span>loop ${L.toFixed(1)} s</span></div>
+      </div>
+      <div class="uq-fx-set">
+        ${fx ? `<div><div class="uq-fx-lb">Video appears at</div>
+          <div class="uq-fx-big"><input type="number" min="0" max="${(fx.dur || 10).toFixed(1)}" step="0.1" value="${(+fx.start).toFixed(1)}" onchange="uqFxSetK('start', +this.value)"> <small>s of ${(fx.dur || 0).toFixed(1)}</small></div>
+          <input class="uq-fx-start" type="range" min="0" max="${(fx.dur || 5).toFixed(2)}" step="0.05" value="${fx.start}" oninput="uqFxSetK('start', +this.value, true)">
+          <div class="uq-fx-sub"><span>only the hook</span><span>hook + video</span></div></div>
+        <div><div class="uq-fx-lb">Hook background</div><div class="uq-fx-seg">${keyBtn('auto', 'Auto')}${keyBtn('none', 'Keep')}${keyBtn('green', 'Green')}${keyBtn('black', 'Black')}</div></div>
+        ${uqFxKey(fx) !== 'none' ? sl('sim', 'Strength', 0.05, 0.8, 0.01, '%') + sl('soft', 'Soft edges', 0, 0.5, 0.01, '%') : ''}
+        ${sl('fade', 'Hook fades out', 0, 2, 0.1, 's')}
+        <div><div class="uq-fx-lb">Sound</div><div class="uq-fx-seg"><button type="button" class="${fx.snd !== 'both' ? 'on' : ''}" onclick="uqFxSetK('snd','creative')">Video</button><button type="button" class="${fx.snd === 'both' ? 'on' : ''}" onclick="uqFxSetK('snd','both')">Video + hook</button></div></div>` : ''}
+      </div>
+    </div>
+    ${fx ? `<div class="uq-fx-tl" id="uq-fx-tl">
+      <div class="uq-fx-ruler">${Array.from({ length: Math.floor(L) + 1 }, (_, i) => `<span style="left:${pct(i)}">${i}s</span>`).join('')}</div>
+      <div class="uq-fx-trk"><b>HOOK</b><div class="uq-fx-lane"><div class="uq-fx-clip is-h" style="left:0;width:${pct(fx.dur || L)}">✦ ${uqEsc(fx.name)}</div></div></div>
+      <div class="uq-fx-trk"><b>VIDEO</b><div class="uq-fx-lane" id="uq-fx-lane-v">
+        <div class="uq-fx-clip is-c" id="uq-fx-clip-c" style="left:${pct(fx.start)};right:0" onpointerdown="uqFxDrag(event)">▶ ${uqEsc(noVid ? 'your video' : uqFiles[0].name)}</div>
+        <div class="uq-fx-ov" id="uq-fx-ov" style="left:${pct(fx.start)};width:${pct(Math.max(0, (fx.dur || 0) - fx.start))}"><em>together ${Math.max(0, (fx.dur || 0) - fx.start).toFixed(1)} s</em></div></div></div>
+      <div class="uq-fx-head" id="uq-fx-head"></div>
+      <div class="uq-fx-scrub" onpointerdown="uqFxScrub(event)"></div>
+    </div>` : ''}`;
+  uqFxStart();
+}
+
+window.uqFxSetK = function (k, v, live) {
+  if (!uqFx) return;
+  uqFx[k] = v;
+  if (k === 'start') uqFx.start = Math.max(0, Math.min(uqFx.dur || 30, Math.round(v * 20) / 20));
+  if (live) {
+    const e = document.getElementById('uq-fx-v-' + k);
+    if (e) e.textContent = (k === 'sim' || k === 'soft') ? Math.round(v * 100) + '%' : (+v).toFixed(1) + ' s';
+    if (k === 'start') uqFxTl();
+    uqFxPv.t = k === 'start' ? Math.max(0, uqFx.start - 0.6) : uqFxPv.t;
+    return;
+  }
+  uqFxPaint();
+};
+/* Доріжка: тягнеш кліп відео — міняється старт; живо, без перемальовування всього. */
+function uqFxTl() {
+  if (!uqFx) return;
+  const L = uqFxLen(), pct = s => (Math.max(0, Math.min(L, s)) / L * 100).toFixed(2) + '%';
+  const c = document.getElementById('uq-fx-clip-c'), o = document.getElementById('uq-fx-ov');
+  if (c) c.style.left = pct(uqFx.start);
+  if (o) { o.style.left = pct(uqFx.start); o.style.width = pct(Math.max(0, (uqFx.dur || 0) - uqFx.start));
+    const em = o.querySelector('em'); if (em) em.textContent = 'together ' + Math.max(0, (uqFx.dur || 0) - uqFx.start).toFixed(1) + ' s'; }
+  const n = document.querySelector('#uq-fx .uq-fx-big input'); if (n && document.activeElement !== n) n.value = uqFx.start.toFixed(1);
+  const r = document.querySelector('#uq-fx .uq-fx-start'); if (r && document.activeElement !== r) r.value = uqFx.start;
+}
+window.uqFxDrag = function (e) {
+  const lane = document.getElementById('uq-fx-lane-v'); if (!lane || !uqFx) return;
+  e.preventDefault();
+  const box = lane.getBoundingClientRect(), z = parseFloat(getComputedStyle(document.body).zoom) || 1;
+  const x0 = e.clientX, s0 = uqFx.start, L = uqFxLen();
+  const mv = ev => { const dx = (ev.clientX - x0) / z; uqFxSetK('start', s0 + dx / (box.width / z) * L, true); };
+  const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); uqFxPaint(); };
+  window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+};
+window.uqFxScrub = function (e) {
+  const tl = document.getElementById('uq-fx-tl'); if (!tl) return;
+  const lane = tl.querySelector('.uq-fx-lane'); const b = lane.getBoundingClientRect();
+  const z = parseFloat(getComputedStyle(document.body).zoom) || 1;
+  const at = ev => { uqFxPv.t = Math.max(0, Math.min(uqFxLen(), ((ev.clientX / z) - b.left / z) / (b.width / z) * uqFxLen())); };
+  at(e);
+  const up = () => { window.removeEventListener('pointermove', at); window.removeEventListener('pointerup', up); };
+  window.addEventListener('pointermove', at); window.addEventListener('pointerup', up);
+};
+
+/* ── живе превʼю: canvas + два <video>, ключ рахуємо по пікселях ── */
+const uqFxPv = { raf: 0, t: 0, last: 0, play: true, hv: null, cv: null, cvUrl: '', off: null };
+function uqFxStop() { if (uqFxPv.raf) cancelAnimationFrame(uqFxPv.raf); uqFxPv.raf = 0; [uqFxPv.hv, uqFxPv.cv].forEach(v => { if (v) v.pause(); }); }
+window.uqFxToggle = function () { uqFxPv.play = !uqFxPv.play; const b = document.getElementById('uq-fx-play'); if (b) b.textContent = uqFxPv.play ? '❚❚' : '▶'; };
+function uqFxVid(url) { const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url; return v; }
+function uqFxStart() {
+  uqFxStop();
+  if (!uqFx) return;
+  if (!uqFxPv.hv || uqFxPv.hv.__u !== uqFx.url) { uqFxPv.hv = uqFxVid(uqFx.url); uqFxPv.hv.__u = uqFx.url; }
+  const f = typeof uqFiles !== 'undefined' && uqFiles[0];
+  if (f && (!uqFxPv.cv || uqFxPv.cv.__f !== f)) { if (uqFxPv.cvUrl) URL.revokeObjectURL(uqFxPv.cvUrl); uqFxPv.cvUrl = URL.createObjectURL(f); uqFxPv.cv = uqFxVid(uqFxPv.cvUrl); uqFxPv.cv.__f = f; }
+  if (!f) uqFxPv.cv = null;
+  uqFxPv.off = uqFxPv.off || document.createElement('canvas');
+  uqFxPv.last = performance.now();
+  const sync = (v, want) => {
+    if (!v || v.readyState < 2) return false;
+    if (want < 0 || (v.duration && want > v.duration)) { if (!v.paused) v.pause(); return false; }
+    if (Math.abs(v.currentTime - want) > 0.25 || !uqFxPv.play) { try { v.currentTime = want; } catch (e) {} }
+    if (uqFxPv.play && v.paused) v.play().catch(() => {});
+    if (!uqFxPv.play && !v.paused) v.pause();
+    return true;
+  };
+  const tick = now => {
+    uqFxPv.raf = requestAnimationFrame(tick);
+    const cvs = document.getElementById('uq-fx-cv'); if (!cvs || !uqFx) return;
+    const dt = (now - uqFxPv.last) / 1000; uqFxPv.last = now;
+    const L = uqFxLen();
+    if (uqFxPv.play) { uqFxPv.t += dt; if (uqFxPv.t > L) uqFxPv.t = 0; }
+    const t = uqFxPv.t, fx = uqFx;
+    /* Кадр превʼю — пропорції НАШОГО відео (на виході кадр той самий). */
+    const cvv = uqFxPv.cv;
+    if (cvv && cvv.videoWidth && cvv.videoHeight) {
+      const k = 400 / Math.max(cvv.videoWidth, cvv.videoHeight);
+      const w = Math.round(cvv.videoWidth * k), h = Math.round(cvv.videoHeight * k);
+      if (cvs.width !== w || cvs.height !== h) { cvs.width = w; cvs.height = h; cvs.parentNode.style.aspectRatio = w + ' / ' + h; }
+    }
+    const W = cvs.width, H = cvs.height, g = cvs.getContext('2d');
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+    const cv = uqFxPv.cv, hv = uqFxPv.hv;
+    const cover = (v) => { const vw = v.videoWidth || W, vh = v.videoHeight || H, k = Math.max(W / vw, H / vh); return [(W - vw * k) / 2, (H - vh * k) / 2, vw * k, vh * k]; };
+    if (cv && sync(cv, t - fx.start)) { const [x, y, w, h] = cover(cv); g.drawImage(cv, x, y, w, h); }
+    if (hv && sync(hv, t)) {
+      const o = uqFxPv.off; o.width = W; o.height = H;
+      const og = o.getContext('2d', { willReadFrequently: true });
+      const [x, y, w, h] = cover(hv); og.drawImage(hv, x, y, w, h);
+      const key = uqFxKey(fx), D = fx.dur || 0, F = Math.min(fx.fade || 0, D);
+      let fade = 1;
+      if (D && F > 0 && t > D - F) fade = Math.max(0, (D - t) / F);
+      if (key !== 'none' || fade < 1) {
+        const im = og.getImageData(0, 0, W, H), d = im.data;
+        const lo = fx.sim - fx.soft, hi = fx.sim + fx.soft + 1e-3;
+        for (let i = 0; i < d.length; i += 4) {
+          const r = d[i], gg = d[i + 1], b = d[i + 2];
+          let a = 1;
+          if (key === 'green') { const k = (gg - Math.max(r, b)) / 255; a = k <= lo ? 1 : k >= hi ? 0 : 1 - (k - lo) / (hi - lo); }
+          else if (key === 'black') { const l = Math.max(r, gg, b) / 255; a = l >= hi ? 1 : l <= lo ? 0 : (l - lo) / (hi - lo); }
+          d[i + 3] = d[i + 3] * a * fade;
+        }
+        og.putImageData(im, 0, 0);
+      }
+      g.drawImage(o, 0, 0);
+    }
+    const tt = document.getElementById('uq-fx-t'); if (tt) tt.textContent = t.toFixed(1) + ' s';
+    const head = document.getElementById('uq-fx-head'), lane = document.querySelector('#uq-fx .uq-fx-lane');
+    if (head && lane) { const tl = head.parentNode.getBoundingClientRect(), lb = lane.getBoundingClientRect(), z = parseFloat(getComputedStyle(document.body).zoom) || 1;
+      head.style.left = ((lb.left - tl.left) / z + (lb.width / z) * (t / L)) + 'px'; }
+  };
+  uqFxPv.raf = requestAnimationFrame(tick);
 }
