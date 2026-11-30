@@ -179,8 +179,8 @@ function ltPaintList(err) {
   const card = ltBox().querySelector('.lt-card');
   card.classList.remove('is-wide');
   const head = `<div class="lt-head"><div><h3>Launch templates</h3>
-      <p>Saved campaigns you can launch into any cabinet — always paused.</p></div>
-      <button type="button" class="lt-btn is-ghost" onclick="lcOpen()" title="Every video and image you uploaded — preview, geo, language, where it is used">Library</button>
+      <p>Saved campaigns you can launch into any cabinet.</p></div>
+      <button type="button" class="lt-btn is-ghost" onclick="ltHistory()" title="Every autolaunch: when, which template, geo, into which cabinet, how it went">History</button>
       <button type="button" class="lt-x" onclick="ltClose()" title="Close (Esc)">×</button></div>`;
   if (err) {
     card.innerHTML = head + `<div class="lt-empty">${/launch_templates/.test(err.message || '')
@@ -1021,6 +1021,67 @@ function ltPaintPreview() {
     </div>`;
 }
 
+/* ══ HISTORY ══
+   «кнопку Library заміни на History — історія: коли останній раз був
+   автозалив, яке гео, на який кабінет». Кожна створена (чи невдала)
+   кампанія — рядок у launch_log; History показує їх по днях. */
+function ltLog(id, name, r) {
+  try {
+    const j = (r && r.j) || {}, t = ltCabT(id);
+    sb.from('launch_log').insert([{ team_name: typeof currentTeam !== 'undefined' ? currentTeam : null,
+      template_id: ltCur.r.id, template_name: ltCur.r.name, geo: ltCabGeo(id) || ltCur.r.geo || '',
+      account_id: id, account_name: t.name || t.fbName || '', campaign_id: j.campaign_id || null,
+      campaign_name: j.name || name, ok: !!(r && r.ok), live: j.status === 'ACTIVE',
+      ads_made: j.ads ? j.ads.made : null, ads_of: j.ads ? j.ads.of : null,
+      error: r && r.ok ? ((j.problems || [])[0] || null) : String(j.error || ('HTTP ' + (r && r.status))).slice(0, 500) }])
+      .then(() => {}, () => {});
+  } catch (e) { /* історія не важливіша за сам запуск */ }
+}
+let ltHist = { rows: null, q: '', err: '' };
+window.ltHistory = async function () {
+  const card = ltBox().querySelector('.lt-card');
+  card.classList.add('is-wide');
+  ltHist.rows = null; ltHist.err = '';
+  ltPaintHistory();
+  try {
+    const { data, error } = await sb.from('launch_log').select('*').order('created_at', { ascending: false }).limit(500);
+    if (error) throw error;
+    ltHist.rows = data || [];
+  } catch (e) { ltHist.err = /launch_log/.test(e.message || '') ? 'History is not set up yet — run LAUNCH_LOG.sql in Supabase.' : (e.message || String(e)); ltHist.rows = []; }
+  ltPaintHistory();
+};
+function ltPaintHistory() {
+  const card = ltBox().querySelector('.lt-card');
+  const q = ltHist.q.trim().toLowerCase();
+  const rows = (ltHist.rows || []).filter(x => !q || [x.template_name, x.geo, x.account_id, x.account_name, x.campaign_name].join(' ').toLowerCase().includes(q));
+  const day = d => new Date(d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  const tm = d => new Date(d).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const groups = [];
+  rows.forEach(x => { const k = day(x.created_at); let g = groups.find(y => y.k === k); if (!g) groups.push(g = { k, list: [] }); g.list.push(x); });
+  const st = x => !x.ok ? `<span class="lt-st is-fail" title="${ltEsc(x.error || '')}">failed</span>`
+    : x.ads_of && !x.ads_made ? `<span class="lt-st is-fail" title="${ltEsc(x.error || '')}">0/${x.ads_of} ads</span>`
+    : `<span class="lt-st ${x.ads_made < x.ads_of ? 'is-warn' : 'is-ok'}" title="${ltEsc(x.error || '')}">${x.live ? 'live' : 'paused'}${x.ads_of ? ' · ' + x.ads_made + '/' + x.ads_of + ' ads' : ''}</span>`;
+  // зведення: останній залив по кожному гео
+  const lastGeo = {};
+  (ltHist.rows || []).forEach(x => { const g = x.geo || '—'; if (!lastGeo[g]) lastGeo[g] = x; });
+  card.innerHTML = `<div class="lt-head"><div>
+      <button type="button" class="lt-back-btn" onclick="ltPaintList()">← Templates</button>
+      <h3>Launch history</h3>
+      <p>Every autolaunch — when, which template, geo and cabinet, how it went.</p></div>
+      <div class="lt-head-r"><button type="button" class="lt-x" onclick="ltClose()" title="Close (Esc)">×</button>
+        <input class="lt-search" placeholder="Search template, geo, cabinet, campaign…" value="${ltEsc(ltHist.q)}" oninput="ltHist.q=this.value;ltPaintHistory();const e=document.querySelector('.lt-search');e.focus();e.setSelectionRange(e.value.length,e.value.length)"></div></div>
+    ${ltHist.rows === null ? '<div class="lt-empty">Loading history…</div>' : ltHist.err ? `<div class="lt-empty">${ltEsc(ltHist.err)}</div>` : !ltHist.rows.length
+      ? '<div class="lt-empty">No autolaunches yet — they appear here after the first Launch.</div>' : `
+    <div class="lt-h-geo">${Object.entries(lastGeo).slice(0, 12).map(([g, x]) => `<button type="button" class="lt-h-gchip" onclick="ltHist.q='${ltEsc(g)}';ltPaintHistory()">${ltFlag(g)} <b>${ltEsc(g)}</b><span>last ${ltEsc(day(x.created_at))}, ${ltEsc(tm(x.created_at))}</span></button>`).join('')}</div>
+    <div class="lt-h-list">${groups.map(g => `<div class="lt-h-day">${ltEsc(g.k)} · ${g.list.length}</div>
+      <table class="lt-h-t"><tbody>${g.list.map(x => `<tr>
+        <td class="lt-h-tm">${tm(x.created_at)}</td>
+        <td><b>${ltFlag(x.geo)} ${ltEsc(x.geo || '—')}</b></td>
+        <td><div class="lt-h-cab">${ltEsc(x.account_name || x.account_id)}</div><small>${ltEsc(x.account_id)}</small></td>
+        <td><div class="lt-h-camp">${ltEsc(x.campaign_name || '')}</div><small>${ltEsc(x.template_name || '')}</small></td>
+        <td>${st(x)}</td></tr>`).join('')}</tbody></table>`).join('') || '<div class="lt-empty">Nothing matches.</div>'}</div>`}`;
+}
+
 window.ltLaunch = async function () {
   if (ltBusy) return;
   const ids = ltLaunchable().filter(ltCabReady);
@@ -1049,6 +1110,7 @@ window.ltLaunch = async function () {
                                app_store_url: (ltCur.appStoreFor || {})[id] || '', app_name: (ltCur.appNameFor || {})[id] || '' });
         runs[k] = r.ok ? { ok: true, j: r.j } : { ok: false, error: r.j.error || 'HTTP ' + r.status };
         if (r.ok) good++;
+        ltLog(id, names[k], r);
       } catch (e) { runs[k] = { ok: false, error: e.message }; }
       const last = runs[k];
       ltRes[id] = Object.assign({}, prev, { runs, done: last.ok ? last.j : { ok: false, error: last.error } });

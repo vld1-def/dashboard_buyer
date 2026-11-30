@@ -465,4 +465,34 @@ ok('платформи: за замовчуванням усі', pl.all === 6, p
 ok('зняв Instagram і Audience Network — лишились інші, позиції Instagram прибрано', pl.t1.publisher_platforms.join() === 'facebook,messenger,whatsapp,threads' && !pl.t1.instagram_positions, pl.t1);
 ok('усі назад — знову Advantage+ (без publisher_platforms)', !pl.t2.publisher_platforms, pl.t2);
 
+/* History: «кнопку Library заміни на History — коли останній раз був автозалив, яке гео, на який кабінет». */
+const hist = await page.evaluate(async () => {
+  const logged = [];
+  const realFrom = sb.from;
+  const rows = [{ created_at: '2026-11-30T09:00:00Z', template_name: 'KG Melbet standard', geo: 'KG', account_id: '222', account_name: 'Cab 222',
+                  campaign_name: 'MPlay_KG_1', ok: true, live: true, ads_made: 3, ads_of: 3 },
+                { created_at: '2026-11-29T08:00:00Z', template_name: 'TJ app', geo: 'TJ', account_id: '333', account_name: 'Cab 333',
+                  campaign_name: 'TJ_1', ok: true, live: false, ads_made: 0, ads_of: 2, error: 'Facebook refused every creative' }];
+  sb.from = tb => tb === 'launch_log'
+    ? { insert: r => { logged.push(r[0]); return Promise.resolve({ error: null }); },
+        select: () => ({ order: () => ({ limit: async () => ({ data: rows, error: null }) }) }) }
+    : realFrom(tb);
+  ltPaintList();
+  const btn = [...document.querySelectorAll('#lt-modal .lt-head .lt-btn')].map(b => b.innerText.trim());
+  await ltHistory();
+  const txt = document.querySelector('#lt-modal .lt-h-list').innerText.replace(/\s+/g, ' ');
+  const chips = document.querySelector('#lt-modal .lt-h-geo').innerText.replace(/\s+/g, ' ');
+  // запуск пише рядок історії
+  ltOpen(1, true); ltCur.picked = new Set(['222']); ltCur.pagesOf = { '222': [] }; ltRes = { '222': { checks: [] } };
+  await ltPreview(); await ltLaunch();
+  sb.from = realFrom;
+  return { btn, txt, chips, logged };
+});
+ok('у списку шаблонів History замість Library', hist.btn.includes('History') && !hist.btn.includes('Library'), hist.btn);
+ok('History: час, гео, кабінет, кампанія, шаблон і результат', /KG/.test(hist.txt) && /Cab 222/.test(hist.txt) && /MPlay_KG_1/.test(hist.txt)
+  && /live · 3\/3 ads/.test(hist.txt) && /0\/2 ads/.test(hist.txt), hist.txt);
+ok('History: останній залив по кожному гео', /KG/.test(hist.chips) && /TJ/.test(hist.chips) && /last/.test(hist.chips), hist.chips);
+ok('кожен запуск пише рядок історії (кабінет, гео, шаблон, кампанія)', hist.logged.length === 1 && hist.logged[0].account_id === '222'
+  && hist.logged[0].template_name && hist.logged[0].campaign_name && hist.logged[0].ok === true, hist.logged);
+
 await done(browser, srv, errs);
