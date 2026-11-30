@@ -110,7 +110,7 @@ td:first-child { font-weight: 700; white-space: nowrap; }
     <li><a href="#c6">Rules, Pages, Templates (автозалив), Stat. Day</a></li>
     <li><a href="#c7">Creative Analyzer і Унікалізатор</a><small>кожна кнопка · картка креативу</small></li>
     <li><a href="#c8">Heatmap, Report Builder, Domains, Expenses, Posts</a></li>
-    <li><a href="#c9">Data hub і Sheets</a></li>
+    <li><a href="#c9">Data hub, Таблиці й Асистент (AI)</a></li>
     <li><a href="#c10">Нижня панель інструментів</a><small>Mission Center — задачі й нагадування в Telegram</small></li>
     <li><a href="#c11">Налаштування і Telegram</a></li>
     <li><a href="#c12">Типові проблеми</a></li>
@@ -321,7 +321,24 @@ td:first-child { font-weight: 700; white-space: nowrap; }
     <li>Кожному файлу — тип (Account, Proxy, Card, Creative, Document, Other), кабінет і нотатка, щоб потім знайти «що з цього під KG».</li>
     <li>Сховище <b>приватне</b>: файли бачать лише ті, хто увійшов у CRM. Посилання на скачування живе 10 хвилин — переслати його назовні не вийде.</li>
     <li>Тому файли купленого акаунта (логін, пошта, 2FA, куки) клади сюди, а не в чат.</li>
+    <li><b>Ціна файла</b>: вкажи, скільки коштував файл, — CRM порахує ціну одного кабінету (за @мітками кабінетів у файлі або за рядками з акаунтами).</li>
   </ul>
+
+  <h2>Акаунти з файла — в AdsPower</h2>
+  <p>Відкрий файл з акаунтами (txt/csv) у Files і натисни <span class="ui">AdsPower</span>. CRM розбере файл на рядки й стовпчики і створить профілі в AdsPower — по одному на акаунт, у вибрану папку.</p>
+  <ol class="steps">
+    <li><b>Один раз — місток.</b> Сторінка CRM не може сама «достукатись» до AdsPower на твоєму комп'ютері, тому поруч запускається маленька програма-місток. У вікні AdsPower є посилання на три файли: <code>adspower-bridge.py</code>, <code>adspower-bridge.bat</code>, <code>adspower-bridge-install.bat</code>. Поклади їх в одну папку, встанови Python 3.8+ і один раз запусти <b>adspower-bridge-install.bat</b> (натисни 1). Після цього кнопка <span class="ui">Start bridge</span> у CRM сама запускає місток. Без установки — запусти <b>adspower-bridge.bat</b> вручну й не закривай його вікно.</li>
+    <li><b>AdsPower відкритий і ти в ньому залогінений.</b> CRM покаже, якщо ні («Open AdsPower and sign in»); <span class="ui">Check again</span> — перевірити ще раз.</li>
+    <li><b>Що є що.</b> CRM сама вгадує роздільник (<code>|</code>, Tab, <code>;</code>, <code>:</code>) і стовпчики. Над кожним стовпчиком — вибір: <b>Name, Login, Password, 2FA key, Cookies, User-Agent, Proxy, Note</b> або <b>— skip</b>. Куки в JSON розпізнаються цілими.</li>
+    <li><b>Які акаунти.</b> Галочки — усі або кілька рядків.</li>
+    <li><b>Folder</b> — папка в AdsPower (є і «Ungrouped»), можна створити нову.</li>
+    <li><span class="ui">Send N to AdsPower</span> — профілі створюються по одному; <span class="ui">Stop</span> — зупинити.</li>
+  </ol>
+  <ul>
+    <li>Відправлений рядок у файлі отримує позначку <code>[ads:123]</code> — номер профілю в AdsPower. Так одразу видно, що вже в AdsPower, і другий раз його не відправиш випадково.</li>
+    <li>Логіни й куки йдуть лише <b>браузер → місток на твоєму комп'ютері → AdsPower</b>. Ні в базу, ні на сервер вони не потрапляють. Місток слухає тільки цей комп'ютер і вміє лише чотири дії: статус, список папок, створити папку, створити профіль — відкрити, прочитати чи видалити профіль через нього не можна.</li>
+  </ul>
+  <div class="note warn"><b>Якщо AdsPower просить API key</b>Перед запуском містка задай змінну середовища <code>ADS_API_KEY</code> з ключем з налаштувань AdsPower (Local API).</div>
 </section>
 
 <!-- ═════════ 4 ═════════ -->
@@ -633,15 +650,33 @@ td:first-child { font-weight: 700; white-space: nowrap; }
 
 <!-- ═════════ 9 ═════════ -->
 <section class="ch" id="c9">
-  <div class="ch-head"><span class="ch-n">10</span><div><h1>Data hub і Sheets</h1><p>Завантаження, сирі дані й довідники</p></div></div>
+  <div class="ch-head"><span class="ch-n">10</span><div><h1>Data hub, Таблиці й Асистент</h1><p>Завантаження, сирі дані, довідники, таблиці й питання словами</p></div></div>
   <table>
     <tr><td>Campaigns</td><td>Те саме, що Add data: завантаження звітів Facebook і Keitaro (розділ 3).</td></tr>
     <tr><td>Records</td><td>Усі завантажені рядки: фільтр, правка, експорт CSV.</td></tr>
     <tr><td>Sources</td><td>Довідники. <b>Cabinets</b> — який кабінет якому агенту й профілю належить (<span class="ui">Link cabinet</span>); якщо Add data каже «кабінет без агента» — виправляється тут. <b>Funnels</b>, <b>Keitaro</b> — воронки й KTID. <b>PWA</b> і <b>APP</b> — шаблони назви кампанії (розділ 3).</td></tr>
-    <tr><td>Sheets</td><td>Google Таблиці й сторінки Notion команди прямо в CRM — щоб не перемикатися між вкладками.</td></tr>
+    <tr><td>Sheets</td><td>Таблиці: Google Таблиці й сторінки Notion команди прямо в CRM, а також файли CSV/XLSX з комп'ютера (нижче).</td></tr>
   </table>
   <figure><img src="shots/12-sources.png" alt=""><figcaption>Sources → Cabinets: прив'язка кабінета до агента й профілю.</figcaption></figure>
   <figure><img src="shots/14-sheets.png" alt=""><figcaption>Sheets: додай таблицю чи сторінку Notion кнопкою <span class="ui">+ Add</span>.</figcaption></figure>
+
+  <h2>Таблиці (Sheets)</h2>
+  <ul>
+    <li><span class="ui">+ Add</span> — додати Google Таблицю чи сторінку Notion за посиланням; вона відкривається прямо в CRM. Кнопка «відкрити оригінал» — щоб редагувати в новій вкладці; <span class="ui">Remove</span> — прибрати зі списку.</li>
+    <li><span class="ui">+ Open file</span> — відкрити <b>CSV або XLSX з комп'ютера</b> (вивантаження з партнерки, звіт). Файл читається <b>тут, у браузері</b>, і нікуди не завантажується.</li>
+    <li><span class="ui">Ask AI</span> — спитати словами про відкритий файл (Асистент, нижче).</li>
+  </ul>
+
+  <h2>Асистент (AI)</h2>
+  <p>Бічне меню → <span class="ui">Assistant</span> або <span class="ui">Ask AI</span> у Таблицях. Питаєш словами — отримуєш число чи таблицю: «сума Spend без статуса Decline», «депи по гео за тиждень», «топ-10 креативів за CPI».</p>
+  <ul>
+    <li><b>Над чим працює:</b> файл, відкритий у Таблицях (CSV/XLSX); імпорт по днях (те, на чому стоять KPI); креативи. Вибір — список зверху вікна.</li>
+    <li><b>Як рахує.</b> AI не бачить твоїх цифр і сам не рахує: він отримує питання й <b>назви стовпців</b> і повертає <b>план</b> — що відфільтрувати, згрупувати, порахувати. Рахує вже CRM по твоїх рядках. Під відповіддю видно і число, і план, за яким воно вийшло, — одразу видно, чи AI зрозумів питання правильно.</li>
+    <li><b>Дані нікуди не їдуть</b>: за межі браузера йдуть лише назви стовпців — ні рядків, ні sub-id, ні даних людей.</li>
+    <li><span class="ui">☆</span> — зберегти питання, щоб повторювати його одним кліком; <span class="ui">New chat</span> — почати розмову спочатку.</li>
+  </ul>
+  <div class="note warn"><b>Google-таблиця в рамці — не підходить</b>Таблиця з + Add живе в Google, CRM лише показує її сторінку й жодного рядка з неї не бачить. Щоб спитати AI — вивантаж її в CSV/XLSX і відкрий через <span class="ui">+ Open file</span>.</div>
+  <div class="note"><b>Хто бачить</b>Таблиці й Асистент — у бічному меню для тімліда/адміна. Немає в тебе — попроси доступ.</div>
 </section>
 
 <!-- ═════════ 10 ═════════ -->
