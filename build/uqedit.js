@@ -35,7 +35,38 @@ const uqId = () => Date.now().toString(36) + Math.random().toString(36).slice(2,
 window.uqPostNeeded = () => uqOv.length > 0 || uqEnds.length > 0 || !!(typeof uqFx !== 'undefined' && uqFx);
 
 /* ── блок у вікні ── */
+/* STRENGTH = NONE: «якщо я хочу тільки хук накинути — щоб не унікалізувало
+   (не використовувало параметри)». Варіант None у Strength: параметри
+   (кроп, колір, fps, зерно…) не застосовуються зовсім, блок параметрів
+   приглушено; хук, накладання й метадані працюють як завжди. */
+function uqNoneMount() {
+  const sel = document.getElementById('uq-strength');
+  if (sel && !sel.querySelector('option[value="none"]')) {
+    const o = document.createElement('option'); o.value = 'none'; o.textContent = 'None — no changes';
+    sel.insertBefore(o, sel.firstChild);
+    sel.addEventListener('change', uqNonePaint);
+  }
+  if (!window.__uqNoneWrapped && typeof uqPickParams === 'function') {
+    const pick0 = uqPickParams;
+    window.uqPickParams = function () { return uqIsNone() ? {} : pick0.apply(this, arguments); };
+    window.__uqNoneWrapped = true;
+  }
+  uqNonePaint();
+}
+const uqIsNone = () => (document.getElementById('uq-strength') || {}).value === 'none';
+function uqNonePaint() {
+  const box = document.getElementById('uq-params'); if (!box) return;
+  const none = uqIsNone();
+  box.classList.toggle('uq-none', none);
+  let n = document.getElementById('uq-none-note');
+  if (none && !n) { n = document.createElement('div'); n.id = 'uq-none-note'; n.className = 'uq-none-note';
+    n.textContent = 'Strength: None — the video is not changed (no crop, colour, fps, grain…). Only the hook, overlays and metadata are applied.';
+    box.parentNode.insertBefore(n, box); }
+  if (!none && n) n.remove();
+}
+
 function uqExtraMount() {
+  uqNoneMount();
   if (document.getElementById('uq-extra')) return;
   const params = document.getElementById('uq-params');
   if (!params || !params.parentNode) return;
@@ -79,7 +110,7 @@ function uqExtraPaint() {
       <button type="button" title="Remove" onclick="${kind === 'ov' ? 'uqOvDrop' : 'uqEndDrop'}('${it.id}')">×</button></span>`;
   box.innerHTML = `
     <div class="uqx-row">
-      <div class="uqx-h"><b>Overlays</b><span>icons, badges, logos on top of the video</span></div>
+      <div class="uqx-h"><b>Overlays</b></div>
       <div class="uqx-list">${uqOv.map(o => chip(o, 'ov')).join('') || '<em>none</em>'}</div>
       <div class="uqx-acts">
         <label class="uqx-btn">+ Image<input type="file" accept="image/png,image/webp,image/jpeg" hidden onchange="uqOvAdd(this)"></label>
@@ -91,7 +122,7 @@ function uqExtraPaint() {
          лише заради накладань. Хвіст хука («+ хвіст у кінець») — це
          інше, він у рядку Hook. */ ''}
     <div class="uqx-row uqx-hook">
-      <div class="uqx-h"><b>Hook</b><span>what people see first: an image over the first frames, or a video glued in front</span></div>
+      <div class="uqx-h"><b>Hook</b></div>
       <div class="uqx-list" id="uqx-hook-slot"></div>
       <div class="uqx-acts">
         <button type="button" class="uqx-btn" onclick="uqLibOpen('hook')">Library</button>
@@ -99,10 +130,13 @@ function uqExtraPaint() {
       </div>
     </div>
     <div class="uqx-row uqx-fx">
-      <div class="uqx-h"><b>Hook over video</b><span>an effect on top of the start (snow, flash, glitch…) — the video shows through</span></div>
-      <div class="uqx-list">${uqFx ? `<span class="uqx-chip"><i class="uqx-v">✦</i><b title="${uqEsc(uqFx.name)}">${uqEsc(uqFx.name)}</b>
-        <small>${uqFx.start ? 'video from ' + uqFx.start.toFixed(1) + ' s' : 'video from 0 s'} · ${uqFxKeyName(uqFx)}</small>
-        <button type="button" title="Edit" onclick="uqFxOpen()">✎</button><button type="button" title="Remove" onclick="uqFxDrop()">×</button></span>` : '<em>none</em>'}</div>
+      <div class="uqx-h"><b>Effect</b></div>
+      <div class="uqx-list">${uqFx ? `<span class="uqx-chip uqx-fxchip" onclick="uqFxOpen()" title="${uqEsc(uqFx.name)} — click to edit">
+        <i class="uqx-v">✦</i><b>${uqEsc(uqFx.name.replace(/\.\w+$/, ''))}</b>
+        <span class="uqx-tag">${uqFxN(uqFx).toFixed(1)} s</span>
+        <span class="uqx-tag">video ${uqFx.start ? 'from ' + uqFx.start.toFixed(1) + ' s' : 'from start'}</span>
+        <span class="uqx-tag">${({ none: 'full frame', green: 'no green', black: 'no black' })[uqFxKey(uqFx)] || ''}</span>
+        <button type="button" title="Remove" onclick="event.stopPropagation();uqFxDrop()">×</button></span>` : '<em>none</em>'}</div>
       <div class="uqx-acts"><button type="button" class="uqx-btn" onclick="uqFxOpen()">${uqFx ? 'Edit' : '+ Add'}</button></div>
     </div>`;
   const slot = document.getElementById('uqx-hook-slot');
@@ -637,7 +671,7 @@ function uqFxPaint() {
       <input type="range" min="${min}" max="${max}" step="${step}" value="${fx ? fx[k] : min}" oninput="uqFxSetK('${k}', +this.value, true)">
       <em id="uq-fx-v-${k}">${fx ? (unit === '%' ? Math.round(fx[k] * 100) + '%' : (+fx[k]).toFixed(1) + ' ' + unit) : ''}</em></label>`;
   const noVid = !(typeof uqFiles !== 'undefined' && uqFiles[0]);
-  card.innerHTML = `<div class="lt-head"><div><h3>Hook over video${fx ? ' · ' + uqEsc(fx.name) : ''}</h3>
+  card.innerHTML = `<div class="lt-head"><div><h3>Effect${fx ? ' · ' + uqEsc(fx.name) : ''}</h3>
       <p>${fx ? (fx.dur ? (uqFxN(fx) < fx.dur - 0.05 ? uqFxN(fx).toFixed(1) + ' of ' + fx.dur.toFixed(1) + ' s' : fx.dur.toFixed(1) + ' s') + ' · ' : '') + 'the effect plays on top, your video shows through' : 'pick a hook from the library or upload one'}</p></div>
       <div class="lt-head-r">${fx ? '<button type="button" class="lt-btn is-ghost" onclick="uqFxDrop()">Remove</button>' : ''}
         <button type="button" class="lt-btn is-go" onclick="uqFxClose()">Done</button></div></div>
