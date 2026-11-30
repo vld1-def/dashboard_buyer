@@ -263,6 +263,10 @@ window.ltOpen = function (id, fresh) {
 function ltPaintLaunch() {
   ltCur.view = 'launch'; ltAtList = false;
   const card = ltBox().querySelector('.lt-card');
+  /* «коли вибираю каб, мене постійно вгору перекидає»: перемальовка
+     скидала прокрутку списку кабінетів — запамʼятовуємо й повертаємо. */
+  const keep = { list: (card.querySelector('.lt-cabs') || {}).scrollTop || 0, card: card.scrollTop || 0 };
+  requestAnimationFrame(() => { const l = card.querySelector('.lt-cabs'); if (l) l.scrollTop = keep.list; card.scrollTop = keep.card; });
   card.classList.remove('is-wide');
   const { r, s } = ltCur;
   const targets = ltTargets();
@@ -322,11 +326,15 @@ function ltPaintLaunch() {
         <input type="number" min="1" max="20" value="${ltCur.camps}" oninput="ltCur.camps=Math.max(1,Math.min(20,Math.round(+this.value||1)))"></label>
     </div>
     <div class="lt-pick-h"><span>Cabinets · ${picked.length} picked</span></div>
-    <div class="lt-cabs">${shown.length ? shown.map(t => `
-      <div class="lt-cab${ltCur.picked.has(t.id) ? ' is-on' : ''}">
+    <div class="lt-cabs lt-cabs-cards">${shown.length ? shown.map(t => `
+      <div class="lt-cab lt-cabc${ltCur.picked.has(t.id) ? ' is-on' : ''}${curWarn(t) ? ' is-cur' : ''}">
         <label class="lt-cab-row"><input type="checkbox" ${ltCur.picked.has(t.id) ? 'checked' : ''} ${ltBusy ? 'disabled' : ''} onchange="ltPick('${t.id}', this.checked)">
-          <span class="lt-cab-name">${ltEsc(t.name || t.fbName || t.id)}</span>
-          <span class="lt-cab-id">${ltEsc(t.id)}${t.cur ? ' · ' + ltEsc(t.cur) : ''}</span>
+          <span class="lt-cabc-tick" aria-hidden="true"></span>
+          <span class="lt-cabc-main">
+            <span class="lt-cab-name">${ltEsc(t.name || t.fbName || t.id)}</span>
+            <span class="lt-cab-id">${ltEsc(t.id)}</span>
+            <span class="lt-cabc-meta">${t.cur ? `<i>${ltEsc(t.cur)}</i>` : ''}${t.state ? `<i class="is-${ltEsc(t.state)}">${ltEsc(t.state)}</i>` : ''}${t.fbName && t.fbName !== t.name ? `<i title="${ltEsc(t.fbName)}">${ltEsc(t.fbName)}</i>` : ''}</span>
+          </span>
           ${curWarn(t) ? '<span class="lt-st is-fail" title="Budgets are numbers in the cabinet’s currency">other currency</span>' : badge(t.id)}</label>
         ${ltCur.picked.has(t.id) ? detail(t.id) : ''}
       </div>`).join('') : '<div class="lt-empty">No live cabinets match.</div>'}</div>
@@ -335,6 +343,8 @@ function ltPaintLaunch() {
       <button type="button" class="lt-btn is-ghost" onclick="ltCheck()" ${!picked.length || ltBusy ? 'disabled' : ''}>Check</button>
       <button type="button" class="lt-btn is-go" onclick="ltPreview()" ${!picked.length || ltBusy ? 'disabled' : ''}>Preview →</button>
     </div>`;
+  const l2 = card.querySelector('.lt-cabs'); if (l2) l2.scrollTop = keep.list;
+  card.scrollTop = keep.card;
 }
 
 window.ltPick = function (id, on) {
