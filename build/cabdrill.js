@@ -287,7 +287,11 @@ const cdIsOn = (k) => !CD_OFF.includes(String(k || '').toUpperCase());
    був живим: ні DISAPPROVED, ні WITH_ISSUES, ні PENDING_BILLING_INFO
    не крутяться, хоч вимикач у них і стоїть на «так». */
 const CD_DELIVERS = ['ACTIVE'];
-const cdLive = (k) => CD_DELIVERS.includes(String(k || '').toUpperCase());
+/* «оголошення й кампанії, що на review, теж підтягувати в Live» — вони
+   увімкнені й от-от підуть: на перевірці (PENDING_REVIEW), ще
+   обробляються (IN_PROCESS) або вже схвалені наперед (PREAPPROVED). */
+const CD_LIVE_SHOW = CD_DELIVERS.concat(['PENDING_REVIEW', 'IN_PROCESS', 'PREAPPROVED']);
+const cdLive = (k) => CD_LIVE_SHOW.includes(String(k || '').toUpperCase());
 
 let cdAcc = '', cdRows = [];
 /* Чому в дереві немає ока: '' — усе гаразд, 'sql' — немає колонки,
