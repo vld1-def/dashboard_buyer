@@ -61,7 +61,7 @@ const CORS = {
 };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-const FN_VERSION = '2026-11-30.3';
+const FN_VERSION = '2026-11-30.4';
 const DEADLINE_MS = 120_000;
 const MAX_ADSETS = 20;
 const MAX_ADS = 60;
@@ -573,6 +573,32 @@ Deno.serve(async (req) => {
         return reply({ error: 'this campaign belongs to cabinet ' + bare(camp.account_id) + ', not ' + src }, 400);
       const adsets = (await graph('/' + campaignId + '/adsets', S.token, { fields: ADSET_FIELDS, limit: 100 })).data || [];
       const ads = (await graph('/' + campaignId + '/ads', S.token, { fields: AD_FIELDS, limit: 200 })).data || [];
+      /* ДОДАТКОВІ ПОЛЯ КРЕАТИВА — «чи можемо цю галочку (Send people to the
+         app store when they click on your profile picture) виключати?».
+         Яким полем API вона керується, документація не каже явно; тож
+         зберігаємо в шаблоні всі «службові» поля креатива (creative_extra) —
+         порівнявши оголошення з галочкою і без, побачимо поле. Невідоме
+         Facebook поле викидаємо й питаємо ще раз. */
+      const extraOf = async (crId: string): Promise<Json> => {
+        let fl = ['degrees_of_freedom_spec', 'contextual_multi_ads', 'creative_sourcing_spec', 'interactive_components_spec',
+          'platform_customizations', 'call_to_action_type', 'object_type', 'applink_treatment', 'use_page_actor_override',
+          'branded_content', 'facebook_branded_content', 'instagram_branded_content', 'link_destination_display_url',
+          'ad_disclaimer_spec', 'regional_regulation_disclaimer_spec', 'page_welcome_message', 'recommender_settings',
+          'portrait_customizations', 'source_instagram_media_id', 'instagram_user_id', 'link_url', 'object_url', 'status'];
+        for (let k = 0; k < 14 && fl.length; k++) {
+          try { const j = await graph('/' + crId, S.token, { fields: fl.join(',') }); delete j.id; return j; }
+          catch (e) {
+            const bad = String((e as Error).message).match(/nonexisting field \(([\w.]+)\)/i);
+            if (!bad) return { __err: String((e as Error).message).slice(0, 200) };
+            fl = fl.filter(f => f !== bad[1]);
+          }
+        }
+        return {};
+      };
+      for (const a of ads.slice(0, 40)) {
+        const crId = String(a.creative?.id || '');
+        if (crId) a.creative_extra = await extraOf(crId).catch(() => ({}));
+      }
       spec = { v: 1, source_account: src, currency: S.currency, campaign: camp, adsets, ads };
     } catch (e) {
       return reply({ error: 'Facebook did not return the campaign: ' + String((e as Error).message) }, 400);
