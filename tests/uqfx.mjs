@@ -81,18 +81,24 @@ const ui = await page.evaluate(async () => {
   const labels = document.querySelectorAll('#uq-fx .uq-fx-ruler span').length;
   uqFxSetK('from', 20); uqFxSetK('to', 23);
   const cut = { w: document.getElementById('uq-fx-clip-h').style.width, txt: document.getElementById('uq-fx-hlen').textContent, max: document.querySelector('#uq-fx .uq-fx-big small').textContent, hd: document.querySelectorAll('#uq-fx .uq-fx-hd').length };
+  const muted0 = uqFxPv.cv ? uqFxPv.cv.muted : true;
+  uqFxPv.cv = uqFxPv.cv || document.createElement('video'); uqFxPv.hv = uqFxPv.hv || document.createElement('video');
+  uqFxSound(); const snd1 = { cv: uqFxPv.cv.muted, hv: uqFxPv.hv.muted, btn: document.querySelector('#uq-fx .uq-fx-snd').textContent };
+  uqFx.snd = 'both'; uqFxMute(); const snd2 = uqFxPv.hv.muted;
+  uqFxSound(); uqFx.snd = 'creative';
   uqFxSetK('key', 'green');
   const sl = document.querySelectorAll('#uq-fx .uq-fx-sl').length;
   uqFxClose();
   const chip = document.querySelector('#uniq-modal .uqx-fx .uqx-chip').innerText;
   uqFx = null;
-  return { row, tiles, cv, left1, num, tog, sl, chip, labels, cut };
+  return { row, tiles, cv, left1, num, tog, sl, chip, labels, cut, muted0, snd1, snd2 };
 });
 ok("у унікалізаторі є рядок «Effect»", ui.row, ui);
 ok('редактор: бібліотека хуків і живе превʼю', ui.tiles === 1 && ui.cv, ui);
 ok('старт 1.6 с: повзунок, число й доріжка разом', ui.num === '1.6' && parseFloat(ui.left1) > 30 && /together 1\.4 s/.test(ui.tog), ui);
 ok('шкала секунд не налазить (хук 64 с — до 13 підписів)', ui.labels > 3 && ui.labels <= 13, ui.labels);
 ok('хук обрізається: ручки на краях, шматок 20–23 с, старт рахується від шматка', ui.cut.hd === 2 && /20\.0–23\.0 s/.test(ui.cut.txt) && /of 3\.0/.test(ui.cut.max), ui.cut);
+ok('превʼю: звук вимкнено, 🔇 → 🔊 вмикає звук відео; з «Video + hook» — і хука', ui.muted0 && ui.snd1.cv === false && ui.snd1.hv === true && ui.snd1.btn === '🔊' && ui.snd2 === false, ui);
 ok('зелений фон — повзунки сили й країв', ui.sl === 3, ui.sl);
 ok('після Done у рядку видно старт і фон', /video from 1\.6 s/.test(ui.chip) && /no green/.test(ui.chip), ui.chip);
 const shr = await page.evaluate(async () => {

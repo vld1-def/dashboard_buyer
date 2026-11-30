@@ -724,7 +724,8 @@ function uqFxPaint() {
       <div class="uq-fx-pv">
         <canvas id="uq-fx-cv" width="360" height="640"></canvas>
         ${!fx ? '<div class="uq-fx-ph">Pick a hook</div>' : noVid ? '<div class="uq-fx-ph">Add a video to the uniqueizer to see it under the hook</div>' : ''}
-        <div class="uq-fx-ctl"><button type="button" id="uq-fx-play" onclick="uqFxToggle()">❚❚</button><span id="uq-fx-t">0.0 s</span><span class="sp"></span><span>loop ${L.toFixed(1)} s</span></div>
+        <div class="uq-fx-ctl"><button type="button" id="uq-fx-play" onclick="uqFxToggle()">${uqFxPv.play ? '❚❚' : '▶'}</button><span id="uq-fx-t">0.0 s</span><span class="sp"></span><span>loop ${L.toFixed(1)} s</span>
+          <button type="button" class="uq-fx-snd${uqFxPv.sound ? ' on' : ''}" onclick="uqFxSound()" title="${uqFxPv.sound ? 'Mute the preview' : 'Play the preview with sound'}">${uqFxPv.sound ? '🔊' : '🔇'}</button></div>
       </div>
       <div class="uq-fx-set">
         ${fx ? `<div><div class="uq-fx-lb">Video appears at</div>
@@ -821,7 +822,17 @@ window.uqFxScrub = function (e) {
 };
 
 /* ── живе превʼю: canvas + два <video>, ключ рахуємо по пікселях ── */
-const uqFxPv = { raf: 0, t: 0, last: 0, play: true, hv: null, cv: null, cvUrl: '', off: null };
+const uqFxPv = { raf: 0, t: 0, last: 0, play: true, hv: null, cv: null, cvUrl: '', off: null, sound: false };
+/* «звук у превʼю»: звук відео, а з «Video + hook» — і звук хука, як буде на виході. */
+function uqFxMute() {
+  if (uqFxPv.cv) uqFxPv.cv.muted = !uqFxPv.sound;
+  if (uqFxPv.hv) uqFxPv.hv.muted = !(uqFxPv.sound && uqFx && uqFx.snd === 'both');
+}
+window.uqFxSound = function () {
+  uqFxPv.sound = !uqFxPv.sound; uqFxMute();
+  const b = document.querySelector('#uq-fx .uq-fx-snd');
+  if (b) { b.textContent = uqFxPv.sound ? '🔊' : '🔇'; b.classList.toggle('on', uqFxPv.sound); b.title = uqFxPv.sound ? 'Mute the preview' : 'Play the preview with sound'; }
+};
 function uqFxStop() { if (uqFxPv.raf) cancelAnimationFrame(uqFxPv.raf); uqFxPv.raf = 0; [uqFxPv.hv, uqFxPv.cv].forEach(v => { if (v) v.pause(); }); }
 window.uqFxToggle = function () { uqFxPv.play = !uqFxPv.play; const b = document.getElementById('uq-fx-play'); if (b) b.textContent = uqFxPv.play ? '❚❚' : '▶'; };
 function uqFxVid(url) { const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url; return v; }
@@ -833,6 +844,7 @@ function uqFxStart() {
   if (f && (!uqFxPv.cv || uqFxPv.cv.__f !== f)) { if (uqFxPv.cvUrl) URL.revokeObjectURL(uqFxPv.cvUrl); uqFxPv.cvUrl = URL.createObjectURL(f); uqFxPv.cv = uqFxVid(uqFxPv.cvUrl); uqFxPv.cv.__f = f; }
   if (!f) uqFxPv.cv = null;
   uqFxPv.off = uqFxPv.off || document.createElement('canvas');
+  uqFxMute();
   uqFxPv.last = performance.now();
   const sync = (v, want) => {
     if (!v || v.readyState < 2) return false;
