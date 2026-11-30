@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 30.11 00:41">
+  <meta name="build" content="build 30.11 00:43">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9394,6 +9394,10 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
 .lt-ct-num-sw i{width:26px;height:15px;border-radius:9px;background:#33333d;position:relative}
 .lt-ct-num-sw i::after{content:'';position:absolute;left:2px;top:2px;width:11px;height:11px;border-radius:50%;background:#fff;transition:left .15s}
 .lt-ct-num-sw input:checked+i{background:#8b5cf6}.lt-ct-num-sw input:checked+i::after{left:13px}
+/* без іконок гео — вужча колонка кабінетів, ширші налаштування */
+.lt-pv.lt-x-body{grid-template-columns:220px 220px minmax(0,1fr)}
+.lt-x-ch{white-space:nowrap;gap:5px}
+.lt-x-ch .lt-md-btn{white-space:nowrap;padding:0 7px;height:24px;font-size:10.5px}
   </style>
   <link rel="stylesheet" href="tw.css?v=78b84dcb27">
 </head>
@@ -9654,7 +9658,7 @@ body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0;
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 30.11 00:41</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 30.11 00:43</div>
     </div>
   </aside>
 
@@ -45586,10 +45590,9 @@ function ltPvCabRow(id) {
   const ready = ltCabReady(id);
   const aid = (ltCur.appFor || {})[id];
   const app = aid ? ((ltCur.appNameFor || {})[id] || (((ltCur.appsOf || {})[id] || []).find(a => a.id === aid) || {}).name || 'app ' + aid) : '';
-  const sub = ran ? ltCabStatus(id) : `${ltEsc(id)}${ltCur.hasApp ? ' · ' + (app ? ltEsc(app) : '<span class="lt-x-wa">no app</span>') : ''}`;
+  const sub = ran ? ltCabStatus(id) : `${ltEsc(geo)} · ${ltEsc(id)}${ltCur.hasApp ? ' · ' + (app ? ltEsc(app) : '<span class="lt-x-wa">no app</span>') : ''}`;
   const dot = (ltOwnReal(id) ? '<span class="lt-x-dot is-ac" title="Own ads"></span>' : '') + (ran ? '' : `<span class="lt-x-dot ${ready ? 'is-ok' : 'is-wa'}"></span>`);
   return `<button type="button" class="lt-x-cab${ltCur.scope === id ? ' is-on' : ''}" onclick="ltPvScope('${id}')">
-    <span class="lt-x-av" data-g="${ltEsc(geo.slice(0, 2))}">${ltEsc(geo.slice(0, 2))}</span>
     <span class="lt-x-cn"><b>${ltEsc(t.name || t.fbName || id)}</b><small>${sub}</small></span>${dot}</button>`;
 }
 function ltPvTree() {
@@ -45692,7 +45695,7 @@ function ltPaintPreview() {
       <div class="lt-x-col lt-x-cabs">
         <div class="lt-x-ch">Cabinets · ${ids.length}<span class="lt-x-sp"></span>${ltCur.hasApp ? `<button type="button" class="lt-md-btn" onclick="ltPvRefreshApps()" ${dis} title="Ask Facebook again which apps each cabinet can use — after you shared new apps">↻ Apps</button><button type="button" class="lt-md-btn" onclick="ltCabAuto()" ${dis} title="Give every cabinet without an app an app of its geo">Auto apps</button>` : ''}</div>
         <div class="lt-x-scroll">
-          <button type="button" class="lt-x-cab${!ltCur.scope ? ' is-on' : ''}" onclick="ltPvScope('')"><span class="lt-x-av is-all">∀</span><span class="lt-x-cn"><b>All cabinets</b><small>${ids.length} · shared settings</small></span></button>
+          <button type="button" class="lt-x-cab${!ltCur.scope ? ' is-on' : ''}" onclick="ltPvScope('')"><span class="lt-x-cn"><b>All cabinets</b><small>${ids.length} · shared settings</small></span></button>
           ${ids.map(ltPvCabRow).join('')}
           ${skipped.length ? `<p class="lt-pv-skip">Skipped: ${skipped.map(ltEsc).join(', ')} — another currency or a problem in the check.</p>` : ''}
         </div>

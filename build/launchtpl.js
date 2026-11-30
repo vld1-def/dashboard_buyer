@@ -888,10 +888,9 @@ function ltPvCabRow(id) {
   const ready = ltCabReady(id);
   const aid = (ltCur.appFor || {})[id];
   const app = aid ? ((ltCur.appNameFor || {})[id] || (((ltCur.appsOf || {})[id] || []).find(a => a.id === aid) || {}).name || 'app ' + aid) : '';
-  const sub = ran ? ltCabStatus(id) : `${ltEsc(id)}${ltCur.hasApp ? ' · ' + (app ? ltEsc(app) : '<span class="lt-x-wa">no app</span>') : ''}`;
+  const sub = ran ? ltCabStatus(id) : `${ltEsc(geo)} · ${ltEsc(id)}${ltCur.hasApp ? ' · ' + (app ? ltEsc(app) : '<span class="lt-x-wa">no app</span>') : ''}`;
   const dot = (ltOwnReal(id) ? '<span class="lt-x-dot is-ac" title="Own ads"></span>' : '') + (ran ? '' : `<span class="lt-x-dot ${ready ? 'is-ok' : 'is-wa'}"></span>`);
   return `<button type="button" class="lt-x-cab${ltCur.scope === id ? ' is-on' : ''}" onclick="ltPvScope('${id}')">
-    <span class="lt-x-av" data-g="${ltEsc(geo.slice(0, 2))}">${ltEsc(geo.slice(0, 2))}</span>
     <span class="lt-x-cn"><b>${ltEsc(t.name || t.fbName || id)}</b><small>${sub}</small></span>${dot}</button>`;
 }
 function ltPvTree() {
@@ -994,7 +993,7 @@ function ltPaintPreview() {
       <div class="lt-x-col lt-x-cabs">
         <div class="lt-x-ch">Cabinets · ${ids.length}<span class="lt-x-sp"></span>${ltCur.hasApp ? `<button type="button" class="lt-md-btn" onclick="ltPvRefreshApps()" ${dis} title="Ask Facebook again which apps each cabinet can use — after you shared new apps">↻ Apps</button><button type="button" class="lt-md-btn" onclick="ltCabAuto()" ${dis} title="Give every cabinet without an app an app of its geo">Auto apps</button>` : ''}</div>
         <div class="lt-x-scroll">
-          <button type="button" class="lt-x-cab${!ltCur.scope ? ' is-on' : ''}" onclick="ltPvScope('')"><span class="lt-x-av is-all">∀</span><span class="lt-x-cn"><b>All cabinets</b><small>${ids.length} · shared settings</small></span></button>
+          <button type="button" class="lt-x-cab${!ltCur.scope ? ' is-on' : ''}" onclick="ltPvScope('')"><span class="lt-x-cn"><b>All cabinets</b><small>${ids.length} · shared settings</small></span></button>
           ${ids.map(ltPvCabRow).join('')}
           ${skipped.length ? `<p class="lt-pv-skip">Skipped: ${skipped.map(ltEsc).join(', ')} — another currency or a problem in the check.</p>` : ''}
         </div>
