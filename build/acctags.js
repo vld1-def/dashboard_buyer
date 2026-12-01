@@ -1,0 +1,166 @@
+/* ═══════════ ACCOUNTS: МІТКИ, ФАЙЛИ, РЯДКИ-ТАБЛИЦЯ ═══════════
+
+   «в accounts не треба відкриваючого, просто додай стовпчик мітки, і в
+   останній стовпчик кнопку файли»; «в fb live просто додай в блок теги»;
+   «рядки в accounts — по дизайну як у першому й другому варіанті».
+
+   МІТКИ живуть у accounts_mapping.tags (text[]) — у тому самому записі
+   кабінета, тож їх бачать і Accounts, і FB LIVE. Колір мітки — з її
+   назви: та сама мітка скрізь того самого кольору.
+
+   ФАЙЛИ — з file_links: файл належить кабінету, якщо в ньому стоїть
+   @ID кабінета (cabs) або він прив'язаний до кабінета (account_id).
+   Кнопка «Files» відкриває Files з пошуком @ID; поруч — ціна кабінета з
+   файла (ціна файла ÷ кількість кабінетів у ньому).
+
+   Вікно Accounts малює legacy-код; ми лише доповнюємо готові рядки
+   (обгортка renderAccountsModal) — так переклад і решта логіки вікна
+   лишаються недоторканими. */
+let accTagFilt = '';
+let accFiles = null;   // { [accountId]: [{ id, title, kind, price }] }
+
+const ACC_TAG_TONES = [['rgba(139,92,246,.18)', '#d8ccff'], ['rgba(34,197,94,.15)', '#4ade80'], ['rgba(245,158,11,.15)', '#fbbf24'],
+  ['rgba(239,68,68,.15)', '#f87171'], ['rgba(56,189,248,.15)', '#9bdcff'], ['rgba(236,72,153,.15)', '#f9a8d4'], ['rgba(20,184,166,.15)', '#5eead4']];
+function accTagTone(t) {
+  let h = 0; for (const ch of String(t).toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) | 0;
+  return ACC_TAG_TONES[Math.abs(h) % ACC_TAG_TONES.length];
+}
+const accTEsc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const accTagNorm = t => String(t || '').trim().replace(/^#+/, '').replace(/\s+/g, '-').slice(0, 32);
+window.accTagChip = function (t, extra) {
+  const [bg, fg] = accTagTone(t);
+  return `<span class="acc-tag" style="background:${bg};color:${fg}"${extra || ''}>#${accTEsc(t)}</span>`;
+};
+/* Мітки кабінета коротко — для блоку кабінета у FB LIVE. */
+window.accTagsMini = function (tags) {
+  const list = Array.isArray(tags) ? tags.filter(Boolean) : [];
+  return list.length ? `<div class="acc-tags-mini">${list.map(t => accTagChip(t)).join('')}</div>` : '';
+};
+
+const accAllTags = () => {
+  const n = {};
+  (typeof accRows !== 'undefined' ? accRows : []).forEach(r => (r.tags || []).forEach(t => { n[t] = (n[t] || 0) + 1; }));
+  return Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+};
+
+window.accTagAdd = async function (id) {
+  const row = accRows.find(r => String(r.id) === String(id)); if (!row) return;
+  const have = new Set(row.tags || []);
+  const v = await ask({ title: 'Мітка для ' + row.account_id, ok: 'Додати', cancel: 'Скасувати',
+    fields: [{ key: 't', label: 'Мітка', need: true, full: true, placeholder: 'напр. warm, KG, ліміт, BM-farm',
+      list: accAllTags().map(([t]) => t).filter(t => !have.has(t)) }] });
+  if (!v) return;
+  const t = accTagNorm(v.t);
+  if (!t || have.has(t)) return;
+  await accTagSave(row, (row.tags || []).concat([t]));
+};
+window.accTagDrop = async function (id, t) {
+  const row = accRows.find(r => String(r.id) === String(id)); if (!row) return;
+  await accTagSave(row, (row.tags || []).filter(x => x !== t));
+};
+async function accTagSave(row, tags) {
+  const prev = row.tags;
+  row.tags = tags;
+  renderAccountsModal();
+  const { error } = await sb.from('accounts_mapping').update({ tags }).eq('id', row.id);
+  if (error) {
+    row.tags = prev; renderAccountsModal();
+    toast(/tags/.test(error.message) ? 'Міток ще немає в базі — запусти ACCOUNTS_TAGS.sql' : 'Не збереглось: ' + error.message, 'error', 8000);
+    return;
+  }
+  // Ті самі мітки — і в блоці кабінета у FB LIVE.
+  try { (typeof cabRows !== 'undefined' ? cabRows : []).forEach(r => { if (String(r.id) === String(row.id)) r.tags = tags; }); } catch (e) {}
+}
+window.accTagPick = function (t) { accTagFilt = accTagFilt === t ? '' : t; renderAccountsModal(); };
+
+async function accFilesLoad() {
+  try {
+    let { data, error } = await sb.from('file_links').select('id,title,kind,cabs,account_id,price,units')
+      .eq('team_name', currentTeam).limit(1000);
+    if (error) ({ data, error } = await sb.from('file_links').select('id,title,kind,cabs,account_id').eq('team_name', currentTeam).limit(1000));
+    if (error) throw error;
+    const m = {};
+    (data || []).forEach(f => {
+      const ids = new Set((f.cabs || []).map(String));
+      if (f.account_id) ids.add(String(f.account_id).replace(/\D/g, ''));
+      const n = Number(f.units) || ids.size || 0, p = Number(f.price);
+      const per = p > 0 && n > 0 ? p / n : null;
+      ids.forEach(id => { if (!id) return; (m[id] = m[id] || []).push({ id: f.id, title: f.title, kind: f.kind, per }); });
+    });
+    accFiles = m;
+  } catch (e) { accFiles = {}; }
+}
+window.accFilesOpen = async function (acc) {
+  closeAccountsModal();
+  if (typeof openFilesModal === 'function') await openFilesModal();
+  const q = document.getElementById('fl-q');
+  if (q) { q.value = '@' + acc; if (typeof flRender === 'function') flRender(); }
+};
+window.accGoLive = function (acc) {
+  closeAccountsModal();
+  if (typeof navGo === 'function') navGo('cabinets');
+  if (typeof cabPick === 'function') { try { cabSel = null; } catch (e) {} cabPick(String(acc)); }
+};
+
+/* ── доповнюємо готове вікно ── */
+const ACC_COLS = 'grid-template-columns: minmax(140px,1.2fr) minmax(80px,.9fr) minmax(60px,.7fr) 40px 84px 64px 108px minmax(100px,1fr) minmax(130px,1.3fr) 96px;';
+function accDecorate() {
+  const body = document.getElementById('accounts-modal-body'); if (!body) return;
+  const head = body.querySelector(':scope > div:first-child');
+  const rowsEl = [...body.querySelectorAll('.acc-row')];
+  if (!head || !rowsEl.length) return;
+  head.setAttribute('style', ACC_COLS); head.classList.add('acc-head');
+  if (!head.querySelector('.acc-h-tags')) head.insertAdjacentHTML('beforeend',
+    '<span class="acc-h-tags text-[9px] text-slate-500 uppercase font-black tracking-widest">Tags</span>'
+    + '<span class="text-[9px] text-slate-500 uppercase font-black tracking-widest text-right">Files</span>');
+  rowsEl.forEach(el => {
+    const idEl = el.firstElementChild;
+    const acc = String(idEl && idEl.textContent || '').trim();
+    const row = accRows.find(r => String(r.account_id) === acc);
+    if (!row) return;
+    if (accTagFilt && !(row.tags || []).includes(accTagFilt)) { el.style.display = 'none'; return; }
+    el.setAttribute('style', ACC_COLS);
+    // ID → FB LIVE
+    idEl.classList.add('acc-id-go'); idEl.title = 'Open in FB LIVE'; idEl.setAttribute('onclick', `accGoLive('${acc}')`);
+    // статус: пігулка-список замість ряду кнопок
+    const sts = el.querySelector('.acc-sts');
+    if (sts && typeof ACC_STATUS !== 'undefined') {
+      const st = accStatusOf(row), look = accStatusLook(st);
+      const opts = (ACC_STATUS[st] ? [] : [[st, look]]).concat(Object.entries(ACC_STATUS));
+      sts.outerHTML = `<select class="acc-st-pill" style="color:${look.tone};border-color:${look.tone}" onchange="accSetStatus('${row.id}', this.value)">
+        ${opts.map(([k, s]) => `<option value="${accTEsc(k)}"${k === st ? ' selected' : ''}>${accTEsc(s.label)}</option>`).join('')}</select>`;
+    }
+    const tags = row.tags || [];
+    el.insertAdjacentHTML('beforeend', `<div class="acc-tags">${tags.map(t => accTagChip(t,
+        ` title="Клік — прибрати мітку" onclick="accTagDrop('${row.id}', decodeURIComponent('${encodeURIComponent(t)}'))"`)).join('')}
+      <button type="button" class="acc-tag-add" onclick="accTagAdd('${row.id}')" title="Додати мітку">+</button></div>`);
+    const fl = accFiles ? (accFiles[acc] || []) : null;
+    const per = fl && fl.find(f => f.per != null);
+    el.insertAdjacentHTML('beforeend', fl === null ? '<span class="acc-files is-wait">…</span>'
+      : `<button type="button" class="acc-files${fl.length ? '' : ' is-none'}" onclick="accFilesOpen('${acc}')"
+          title="${fl.length ? accTEsc(fl.map(f => f.title).join('\n')) + (per ? '\nЦіна кабінета з файла: $' + per.per.toFixed(2) : '') : 'Файлів з цим кабінетом немає — відкрити Files'}">
+          Files${fl.length ? ' · ' + fl.length : ''}${per ? `<small>$${per.per.toFixed(2)}</small>` : ''}</button>`);
+  });
+  // мітки над списком: клік — фільтр
+  const sum = document.getElementById('acc-summary');
+  if (sum) {
+    sum.querySelector('.acc-tagbar')?.remove();
+    const all = accAllTags();
+    if (all.length) sum.insertAdjacentHTML('beforeend', `<div class="acc-tagbar">${all.map(([t, n]) =>
+      accTagChip(t + ' ' + n, ` class="acc-tag${accTagFilt === t ? ' is-on' : ''}" onclick="accTagPick(decodeURIComponent('${encodeURIComponent(t)}'))" title="Показати лише з цією міткою"`)
+        .replace('class="acc-tag" ', '')).join('')}${accTagFilt ? '<button type="button" class="acc-tag-clear" onclick="accTagPick(\'\')">× усі</button>' : ''}</div>`);
+  }
+}
+
+(function () {
+  const wrap = () => {
+    if (typeof renderAccountsModal !== 'function' || window.__accTagsWrapped) return !!window.__accTagsWrapped;
+    const r0 = renderAccountsModal;
+    window.renderAccountsModal = function () { const x = r0.apply(this, arguments); try { accDecorate(); } catch (e) { console.warn('acc tags', e); } return x; };
+    const o0 = openAccountsModal;
+    window.openAccountsModal = async function () { accTagFilt = ''; accFiles = null; const x = await o0.apply(this, arguments); await accFilesLoad(); renderAccountsModal(); return x; };
+    window.__accTagsWrapped = true;
+    return true;
+  };
+  if (!wrap()) document.addEventListener('DOMContentLoaded', wrap);
+})();
