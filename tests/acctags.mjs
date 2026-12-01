@@ -34,10 +34,11 @@ const r = await page.evaluate(async () => {
   await accTagAdd(3);
   const added = { upd: upd[0], row: accRows.find(x => x.id === 3).tags };
   const bar = q('.acc-tagbar').innerText.replace(/\s+/g, ' ');
+  window.__sb = q('.acc-sbar') ? q('.acc-sbar').innerText.replace(/\s+/g, ' ') : '';
   accTagPick('warm');
   const shown = [...document.querySelectorAll('#accounts-modal .acc-row')].filter(e => e.style.display !== 'none').length;
   accTagPick('');
-  return { menu: window.__menu, dbg: window.__dbg, head, tags0, files, pill, added, bar, shown, mini: accTagsMini(['warm', 'KG']) };
+  return { sb: window.__sb, menu: window.__menu, dbg: window.__dbg, head, tags0, files, pill, added, bar, shown, mini: accTagsMini(['warm', 'KG']) };
 });
 ok('Accounts: стовпчики Tags і Files', /Tags/i.test(r.head) && /Files/i.test(r.head), r.head);
 ok('мітки в рядку', /#warm/.test(r.tags0) && /#KG/.test(r.tags0), r.tags0);
@@ -45,6 +46,7 @@ ok('Files: кількість і ціна кабінета з файла ($125 �
 ok('статус — кольорова пігулка з меню Active / Ban / Issue', r.pill && /Active/i.test(r.menu) && /Ban/i.test(r.menu), r.menu);
 ok('додати мітку: «#BM farm» → BM-farm, пишеться в accounts_mapping.tags', r.added.row.join() === 'BM-farm' && r.added.upd && r.added.upd.tags.join() === 'BM-farm', r.added);
 ok('над списком — мітки з кількістю; клік фільтрує', /#warm 1/.test(r.bar) && r.shown === 1, [r.bar, r.shown]);
+ok('смуга статусів: кнопки з кількістю й %, підсумки (вартість акаунтів з файлів)', /Active\s*2/i.test(r.sb) && /%/.test(r.sb) && /\$25/.test(r.sb) && /Alive/i.test(r.sb), r.sb);
 ok('FB LIVE: мітки в блоці кабінета', /acc-tags-mini/.test(r.mini) && /#warm/.test(r.mini), r.mini);
 if (SHOT) { await page.evaluate(() => document.querySelector('#accounts-modal .acc-st-pill').click()); await (await page.$('#accounts-modal .card')).screenshot({ path: SHOT }); }
 ok('сторінка без помилок', errs.length === 0, errs);
