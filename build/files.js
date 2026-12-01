@@ -1175,7 +1175,7 @@ function flApBody(row, map, groupId, title) {
 function flApMarkText(text, done) {
   const eol = /\r\n/.test(text) ? '\r\n' : '\n';
   return String(text).split(/\r?\n/).map((l, i) =>
-    done[i] && !FL_AP_MARK.test(l) ? l.replace(/\s+$/, '') + ' [ads:' + done[i] + ']' : l).join(eol);
+    done[i] ? l.replace(FL_AP_MARK, '').replace(/\s+$/, '') + ' [ads:' + done[i] + ']' : l).join(eol);
 }
 
 let flAp = null;
@@ -1263,7 +1263,9 @@ window.flApMap = function (col, type) {
   flApPaint();
 };
 window.flApSel = function (i, on) {
-  if (!flAp || flAp.busy || !flAp.rows[i] || flAp.rows[i].sent) return;
+  /* «до старих кабів ще раз шарити в AdsPower»: уже відправлений рядок
+     теж можна відмітити — свідомо, руками (All його не чіпає). */
+  if (!flAp || flAp.busy || !flAp.rows[i]) return;
   flAp.rows[i].sel = !!on;
   flApPaint();
 };
@@ -1299,7 +1301,7 @@ window.flApSend = async function () {
   if (!flAp || flAp.busy || flAp.bridge !== 'ok' || !flTxt) return;
   const mine = flAp;
   const title = (flRows[flTxt.i] && flRows[flTxt.i].title) || 'file';
-  const todo = mine.rows.filter(r => r.sel && !r.sent);
+  const todo = mine.rows.filter(r => r.sel);
   if (!todo.length) return;
   mine.busy = true; mine.stop = false;
   todo.forEach(r => { r.st = 'queued'; });
@@ -1363,7 +1365,7 @@ function flApCellHtml(v, type) {
 function flApHtml() {
   const a = flAp;
   const left = a.rows.filter(r => !r.sent);
-  const n = left.filter(r => r.sel).length;
+  const n = a.rows.filter(r => r.sel).length;
   const sentN = a.rows.length - left.length;
   const state = a.bridge === 'ok' ? '<span class="fl-ap-ok">● AdsPower connected</span>'
     : a.bridge === 'wait' ? '<span class="fl-ap-dim">Looking for AdsPower…</span>'
@@ -1377,7 +1379,8 @@ function flApHtml() {
   const send = a.busy
     ? '<button type="button" class="fl-mini is-bad" onclick="flApStop()">Stop</button>'
     : '<button type="button" class="fl-mini is-main" onclick="flApSend()"'
-      + (n && a.bridge === 'ok' ? '' : ' disabled') + '>Send ' + n + ' to AdsPower</button>';
+      + (n && a.bridge === 'ok' ? '' : ' disabled') + '>Send ' + n + ' to AdsPower'
+      + (a.rows.some(r => r.sel && r.sent) ? ' (' + a.rows.filter(r => r.sel && r.sent).length + ' again)' : '') + '</button>';
   const bar = '<div class="fl-txt-bar fl-ap-bar">'
     + '<button type="button" class="fl-mini" onclick="flApBack()"' + (a.busy ? ' disabled' : '') + '>← Back</button>'
     + state + '<span class="fl-ap-dim">Folder</span>' + grp + send
@@ -1415,8 +1418,9 @@ function flApHtml() {
           + t[1] + '</option>').join('') + '</select></th>';
   }
   const body = a.rows.map((r, i) => {
-    let tds = '<td><input type="checkbox"' + (r.sel && !r.sent ? ' checked' : '')
-      + (r.sent || a.busy ? ' disabled' : '') + ' onchange="flApSel(' + i + ', this.checked)"></td>'
+    let tds = '<td><input type="checkbox"' + (r.sel ? ' checked' : '')
+      + (a.busy ? ' disabled' : '') + (r.sent ? ' title="Already in AdsPower (#' + flEsc(r.sent) + ') — tick to send it again"' : '')
+      + ' onchange="flApSel(' + i + ', this.checked)"></td>'
       + '<td class="fl-ap-dim">' + (r.line + 1) + '</td>'
       /* Стан — одразу біля галочки, а не останнім стовпчиком: з куками
          й юзер-агентом таблиця широка, і «відправлено» ховалось би за

@@ -70,7 +70,7 @@ ok('двокрапка як роздільник, пароль — за логі
 const marked = api.flApMarkText(TXT, { 1: '101', 2: '102', 4: '999' });
 const ml = marked.split('\r\n');
 ok('позначка дописана в кінець потрібних рядків', ml[1].endsWith(' [ads:101]') && ml[2].endsWith('#warm [ads:102]'), ml[2].slice(-30));
-ok('уже позначений рядок удруге не позначається', ml[4].endsWith(' [ads:77]') && !/ads:999/.test(ml[4]));
+ok('повторна відправка: стара позначка замінюється новим номером, без дубля', ml[4].endsWith(' [ads:999]') && !/ads:77/.test(ml[4]) && (ml[4].match(/\[ads:/g) || []).length === 1, ml[4]);
 ok('кінці рядків і решта файла не змінились', marked.includes('\r\n') && ml.length === 5 && ml[0] === 'buyer accounts, batch 7' && ml[3] === '');
 ok('після позначки рядок читається як відправлений', api.flApParse(marked).rows.every(r => r.sent));
 
