@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 01.12 22:57">
+  <meta name="build" content="build 01.12 23:00">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9579,6 +9579,17 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
 .acc-sb-stats div{display:flex;flex-direction:column;gap:1px}
 .acc-sb-stats b{font:900 17px Inter,system-ui,sans-serif}
 .acc-sb-stats span{font:800 9.5px Inter;letter-spacing:.12em;text-transform:uppercase;color:#8a8a95}
+/* Accounts: перемикач статусів у рядку із заголовком (варіант 3) */
+.acc-titlebar{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.acc-seg{display:inline-flex;padding:4px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);gap:2px;flex-wrap:wrap}
+.acc-sg{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 12px;border:0;border-radius:10px;background:none;color:#a1a1aa;font:800 12px Inter,system-ui,sans-serif;cursor:pointer;transition:background .12s,color .12s}
+.acc-sg:hover{color:#e9e9ec}
+.acc-sg i{width:8px;height:8px;border-radius:50%;background:currentColor}
+.acc-sg em{font-style:normal;font:900 11px Inter;padding:1px 7px;border-radius:6px;background:rgba(255,255,255,.07);color:#e9e9ec}
+.acc-sg.is-ok i{background:#22c55e}.acc-sg.is-bad i{background:#ef4444}.acc-sg.is-warn i{background:#f59e0b}.acc-sg.is-ac i{background:#a78bfa}.acc-sg.is-mute i{background:#a1a1aa}
+.acc-sg.is-on{background:#1f1f27;color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.4)}
+.acc-sg.is-on.is-ok em{background:rgba(34,197,94,.2);color:#4ade80}.acc-sg.is-on.is-bad em{background:rgba(239,68,68,.2);color:#f87171}
+.acc-sg.is-on.is-warn em{background:rgba(245,158,11,.2);color:#fbbf24}.acc-sg.is-on.is-ac em{background:rgba(139,92,246,.25);color:#d8ccff}
   </style>
   <link rel="stylesheet" href="tw.css?v=78b84dcb27">
 </head>
@@ -9839,7 +9850,7 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 01.12 22:57</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 01.12 23:00</div>
     </div>
   </aside>
 
@@ -48213,35 +48224,27 @@ window.accStMenu = function (e, id) {
    файлів), нових за місяць, частка живих. Стара сітка плиток ховається;
    фільтр — той самий accSetFilter. */
 function accStatBar(sum) {
+  /* «спенд і те все видали, а кнопки перемісти в один рядок із
+     заголовком — дизайн кнопок як у 3-му варіанті»: сегментований
+     перемикач з бейджами, поруч із «Accounts». */
   const tiles = sum.querySelector('.acc-tiles');
   if (tiles) tiles.style.display = 'none';
   sum.querySelector('.acc-sbar')?.remove();
+  const title = document.querySelector('#accounts-modal .mw-title');
+  if (!title) return;
+  const host = title.parentElement;
+  host.classList.add('acc-titlebar');
+  host.querySelector('.acc-seg')?.remove();
   const rows = (accRows || []).filter(r => accStatusOf(r) !== 'archive');
-  const all = rows.length;
   const cnt = k => rows.filter(r => accStatusOf(r) === k).length;
   const ys = typeof accYSpend === 'function' ? accYSpend() : {};
   const yN = (accRows || []).filter(r => (ys[String(r.account_id || '').trim()] || 0) > 0).length;
-  const ySum = Object.values(ys).reduce((a, v) => a + (v > 0 ? v : 0), 0);
-  const pct = n => all ? Math.round(n / all * 100) + '%' : '';
-  const money = v => '$' + Math.round(v).toLocaleString('en-US');
-  let value = 0, priced = 0;
-  if (accFiles) rows.forEach(r => { const f = (accFiles[String(r.account_id)] || []).find(x => x.per != null); if (f) { value += f.per; priced++; } });
-  const ym = new Date().toISOString().slice(0, 7);
-  const fresh = rows.filter(r => String(r.created_at || r.added_at || '').slice(0, 7) === ym).length;
-  const btn = (k, label, tone, n, extra) => `<button type="button" class="acc-sb is-${tone}${accFilter === k ? ' is-on' : ''}" onclick="accSetFilter('${k}')">
-      ${tone !== 'all' ? '<i></i>' : ''}<span>${label}</span><b>${n}</b>${extra ? `<small>${extra}</small>` : ''}</button>`;
-  sum.insertAdjacentHTML('beforeend', `<div class="acc-sbar">
-    <div class="acc-sb-row">
-      ${btn('', 'All', 'all', all)}
-      ${Object.entries(ACC_STATUS).map(([k, st]) => btn(k, st.label, accStKey(k), cnt(k), pct(cnt(k)))).join('')}
-      ${btn('yspend', 'Y. Spend', 'ac', yN, ySum ? money(ySum) : '')}
-    </div>
-    <div class="acc-sb-stats">
-      <div><b>${ySum ? money(ySum) : '—'}</b><span>Spend yesterday</span></div>
-      <div title="${priced ? 'Sum of cabinet prices from Files (file price ÷ cabinets), ' + priced + ' of ' + all + ' cabinets priced' : 'No prices in Files yet'}"><b>${priced ? money(value) : '—'}</b><span>Accounts value${priced && priced < all ? ' · ' + priced + '/' + all : ''}</span></div>
-      <div><b>${fresh ? '+' + fresh : '0'}</b><span>New this month</span></div>
-      <div><b>${pct(cnt('active')) || '—'}</b><span>Alive</span></div>
-    </div></div>`);
+  const seg = (k, label, tone, n) => `<button type="button" class="acc-sg is-${tone}${accFilter === k ? ' is-on' : ''}" onclick="accSetFilter('${k}')">
+      ${tone !== 'all' ? '<i></i>' : ''}${label}<em>${n}</em></button>`;
+  title.insertAdjacentHTML('afterend', `<div class="acc-seg">
+    ${seg('', 'All', 'all', rows.length)}
+    ${Object.entries(ACC_STATUS).map(([k, st]) => seg(k, st.label, accStKey(k), cnt(k))).join('')}
+    ${seg('yspend', 'Y. Spend', 'ac', yN)}</div>`);
 }
 
 /* ── доповнюємо готове вікно ── */

@@ -128,35 +128,27 @@ window.accStMenu = function (e, id) {
    файлів), нових за місяць, частка живих. Стара сітка плиток ховається;
    фільтр — той самий accSetFilter. */
 function accStatBar(sum) {
+  /* «спенд і те все видали, а кнопки перемісти в один рядок із
+     заголовком — дизайн кнопок як у 3-му варіанті»: сегментований
+     перемикач з бейджами, поруч із «Accounts». */
   const tiles = sum.querySelector('.acc-tiles');
   if (tiles) tiles.style.display = 'none';
   sum.querySelector('.acc-sbar')?.remove();
+  const title = document.querySelector('#accounts-modal .mw-title');
+  if (!title) return;
+  const host = title.parentElement;
+  host.classList.add('acc-titlebar');
+  host.querySelector('.acc-seg')?.remove();
   const rows = (accRows || []).filter(r => accStatusOf(r) !== 'archive');
-  const all = rows.length;
   const cnt = k => rows.filter(r => accStatusOf(r) === k).length;
   const ys = typeof accYSpend === 'function' ? accYSpend() : {};
   const yN = (accRows || []).filter(r => (ys[String(r.account_id || '').trim()] || 0) > 0).length;
-  const ySum = Object.values(ys).reduce((a, v) => a + (v > 0 ? v : 0), 0);
-  const pct = n => all ? Math.round(n / all * 100) + '%' : '';
-  const money = v => '$' + Math.round(v).toLocaleString('en-US');
-  let value = 0, priced = 0;
-  if (accFiles) rows.forEach(r => { const f = (accFiles[String(r.account_id)] || []).find(x => x.per != null); if (f) { value += f.per; priced++; } });
-  const ym = new Date().toISOString().slice(0, 7);
-  const fresh = rows.filter(r => String(r.created_at || r.added_at || '').slice(0, 7) === ym).length;
-  const btn = (k, label, tone, n, extra) => `<button type="button" class="acc-sb is-${tone}${accFilter === k ? ' is-on' : ''}" onclick="accSetFilter('${k}')">
-      ${tone !== 'all' ? '<i></i>' : ''}<span>${label}</span><b>${n}</b>${extra ? `<small>${extra}</small>` : ''}</button>`;
-  sum.insertAdjacentHTML('beforeend', `<div class="acc-sbar">
-    <div class="acc-sb-row">
-      ${btn('', 'All', 'all', all)}
-      ${Object.entries(ACC_STATUS).map(([k, st]) => btn(k, st.label, accStKey(k), cnt(k), pct(cnt(k)))).join('')}
-      ${btn('yspend', 'Y. Spend', 'ac', yN, ySum ? money(ySum) : '')}
-    </div>
-    <div class="acc-sb-stats">
-      <div><b>${ySum ? money(ySum) : '—'}</b><span>Spend yesterday</span></div>
-      <div title="${priced ? 'Sum of cabinet prices from Files (file price ÷ cabinets), ' + priced + ' of ' + all + ' cabinets priced' : 'No prices in Files yet'}"><b>${priced ? money(value) : '—'}</b><span>Accounts value${priced && priced < all ? ' · ' + priced + '/' + all : ''}</span></div>
-      <div><b>${fresh ? '+' + fresh : '0'}</b><span>New this month</span></div>
-      <div><b>${pct(cnt('active')) || '—'}</b><span>Alive</span></div>
-    </div></div>`);
+  const seg = (k, label, tone, n) => `<button type="button" class="acc-sg is-${tone}${accFilter === k ? ' is-on' : ''}" onclick="accSetFilter('${k}')">
+      ${tone !== 'all' ? '<i></i>' : ''}${label}<em>${n}</em></button>`;
+  title.insertAdjacentHTML('afterend', `<div class="acc-seg">
+    ${seg('', 'All', 'all', rows.length)}
+    ${Object.entries(ACC_STATUS).map(([k, st]) => seg(k, st.label, accStKey(k), cnt(k))).join('')}
+    ${seg('yspend', 'Y. Spend', 'ac', yN)}</div>`);
 }
 
 /* ── доповнюємо готове вікно ── */
