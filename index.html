@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 01.12 22:35">
+  <meta name="build" content="build 01.12 22:53">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9545,6 +9545,23 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
 .acc-tags-mini{display:flex;gap:3px;flex-wrap:wrap;margin-top:3px}
 .acc-tags-mini .acc-tag{height:17px;padding:0 5px;font-size:9.5px;cursor:default}
 #accounts-modal > .card{max-width:1240px}
+/* статуси Accounts — кольорові */
+.acc-st-pill{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:8px;border:1px solid;font:900 9.5px Inter,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;justify-self:start;appearance:none}
+.acc-st-pill i,.acc-st-menu i{width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor;flex:0 0 7px}
+.acc-st-pill b{font-size:8px;opacity:.7;margin-left:2px}
+.acc-st-pill.is-ok,.acc-st-menu .is-ok{color:#4ade80}.acc-st-pill.is-ok{background:rgba(34,197,94,.12);border-color:rgba(34,197,94,.45)}
+.acc-st-pill.is-bad,.acc-st-menu .is-bad{color:#f87171}.acc-st-pill.is-bad{background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.45)}
+.acc-st-pill.is-warn,.acc-st-menu .is-warn{color:#fbbf24}.acc-st-pill.is-warn{background:rgba(245,158,11,.12);border-color:rgba(245,158,11,.45)}
+.acc-st-pill.is-mute,.acc-st-menu .is-mute{color:#a1a1aa}.acc-st-pill.is-mute{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.15)}
+.acc-st-menu{position:fixed;z-index:400;min-width:150px;padding:5px;border-radius:12px;background:#17171d;border:1px solid rgba(255,255,255,.12);box-shadow:0 18px 40px rgba(0,0,0,.55);display:flex;flex-direction:column;gap:2px}
+.acc-st-menu button{display:flex;align-items:center;gap:9px;height:32px;padding:0 10px;border:0;border-radius:8px;background:none;font:800 11px Inter,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;text-align:left}
+.acc-st-menu button:hover{background:rgba(255,255,255,.06)}
+.acc-st-menu button.is-cur{background:rgba(255,255,255,.05)}
+.acc-st-menu em{margin-left:auto;font-style:normal;color:#e9e9ec}
+/* «текст по центру, а не ліворуч» */
+.acc-st-pill{justify-self:center;justify-content:center;min-width:96px}
+.acc-st-menu button{justify-content:center;text-align:center;position:relative}
+.acc-st-menu em{position:absolute;right:10px;margin:0}
   </style>
   <link rel="stylesheet" href="tw.css?v=78b84dcb27">
 </head>
@@ -9805,7 +9822,7 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 01.12 22:35</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 01.12 22:53</div>
     </div>
   </aside>
 
@@ -48153,6 +48170,25 @@ window.accGoLive = function (acc) {
   if (typeof cabPick === 'function') { try { cabSel = null; } catch (e) {} cabPick(String(acc)); }
 };
 
+/* ── статус: кольорова пігулка й меню ── */
+const accStKey = k => ({ active: 'ok', ban: 'bad', problem: 'warn', archive: 'mute' })[k] || 'mute';
+window.accStMenu = function (e, id) {
+  e.stopPropagation();
+  document.getElementById('acc-st-menu')?.remove();
+  const row = accRows.find(r => String(r.id) === String(id)); if (!row) return;
+  const st = accStatusOf(row);
+  const z = parseFloat(getComputedStyle(document.body).zoom) || 1;
+  const b = e.currentTarget.getBoundingClientRect();
+  const m = document.createElement('div');
+  m.id = 'acc-st-menu'; m.className = 'acc-st-menu';
+  m.style.left = (b.left / z) + 'px'; m.style.top = ((b.bottom + 4) / z) + 'px';
+  m.innerHTML = Object.entries(ACC_STATUS).map(([k, s]) =>
+    `<button type="button" class="is-${accStKey(k)}${k === st ? ' is-cur' : ''}" onclick="document.getElementById('acc-st-menu').remove();accSetStatus('${row.id}','${k}')"><i></i>${accTEsc(s.label)}${k === st ? '<em>✓</em>' : ''}</button>`).join('');
+  document.body.appendChild(m);
+  const off = ev => { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('mousedown', off, true); } };
+  setTimeout(() => document.addEventListener('mousedown', off, true), 0);
+};
+
 /* ── доповнюємо готове вікно ── */
 const ACC_COLS = 'grid-template-columns: minmax(140px,1.2fr) minmax(80px,.9fr) minmax(60px,.7fr) 40px 84px 64px 108px minmax(100px,1fr) minmax(130px,1.3fr) 96px;';
 function accDecorate() {
@@ -48178,8 +48214,9 @@ function accDecorate() {
     if (sts && typeof ACC_STATUS !== 'undefined') {
       const st = accStatusOf(row), look = accStatusLook(st);
       const opts = (ACC_STATUS[st] ? [] : [[st, look]]).concat(Object.entries(ACC_STATUS));
-      sts.outerHTML = `<select class="acc-st-pill" style="color:${look.tone};border-color:${look.tone}" onchange="accSetStatus('${row.id}', this.value)">
-        ${opts.map(([k, s]) => `<option value="${accTEsc(k)}"${k === st ? ' selected' : ''}>${accTEsc(s.label)}</option>`).join('')}</select>`;
+      /* «зроби статуси красивими в кольорах»: системний список не
+         фарбується, тож — своя пігулка й своє меню з кольоровими пунктами. */
+      sts.outerHTML = `<button type="button" class="acc-st-pill is-${accStKey(st)}" onclick="accStMenu(event, '${row.id}')"><i></i>${accTEsc(look.label)}<b>▾</b></button>`;
     }
     const tags = row.tags || [];
     el.insertAdjacentHTML('beforeend', `<div class="acc-tags">${tags.map(t => accTagChip(t,

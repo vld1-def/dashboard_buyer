@@ -102,6 +102,25 @@ window.accGoLive = function (acc) {
   if (typeof cabPick === 'function') { try { cabSel = null; } catch (e) {} cabPick(String(acc)); }
 };
 
+/* ── статус: кольорова пігулка й меню ── */
+const accStKey = k => ({ active: 'ok', ban: 'bad', problem: 'warn', archive: 'mute' })[k] || 'mute';
+window.accStMenu = function (e, id) {
+  e.stopPropagation();
+  document.getElementById('acc-st-menu')?.remove();
+  const row = accRows.find(r => String(r.id) === String(id)); if (!row) return;
+  const st = accStatusOf(row);
+  const z = parseFloat(getComputedStyle(document.body).zoom) || 1;
+  const b = e.currentTarget.getBoundingClientRect();
+  const m = document.createElement('div');
+  m.id = 'acc-st-menu'; m.className = 'acc-st-menu';
+  m.style.left = (b.left / z) + 'px'; m.style.top = ((b.bottom + 4) / z) + 'px';
+  m.innerHTML = Object.entries(ACC_STATUS).map(([k, s]) =>
+    `<button type="button" class="is-${accStKey(k)}${k === st ? ' is-cur' : ''}" onclick="document.getElementById('acc-st-menu').remove();accSetStatus('${row.id}','${k}')"><i></i>${accTEsc(s.label)}${k === st ? '<em>✓</em>' : ''}</button>`).join('');
+  document.body.appendChild(m);
+  const off = ev => { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('mousedown', off, true); } };
+  setTimeout(() => document.addEventListener('mousedown', off, true), 0);
+};
+
 /* ── доповнюємо готове вікно ── */
 const ACC_COLS = 'grid-template-columns: minmax(140px,1.2fr) minmax(80px,.9fr) minmax(60px,.7fr) 40px 84px 64px 108px minmax(100px,1fr) minmax(130px,1.3fr) 96px;';
 function accDecorate() {
@@ -127,8 +146,9 @@ function accDecorate() {
     if (sts && typeof ACC_STATUS !== 'undefined') {
       const st = accStatusOf(row), look = accStatusLook(st);
       const opts = (ACC_STATUS[st] ? [] : [[st, look]]).concat(Object.entries(ACC_STATUS));
-      sts.outerHTML = `<select class="acc-st-pill" style="color:${look.tone};border-color:${look.tone}" onchange="accSetStatus('${row.id}', this.value)">
-        ${opts.map(([k, s]) => `<option value="${accTEsc(k)}"${k === st ? ' selected' : ''}>${accTEsc(s.label)}</option>`).join('')}</select>`;
+      /* «зроби статуси красивими в кольорах»: системний список не
+         фарбується, тож — своя пігулка й своє меню з кольоровими пунктами. */
+      sts.outerHTML = `<button type="button" class="acc-st-pill is-${accStKey(st)}" onclick="accStMenu(event, '${row.id}')"><i></i>${accTEsc(look.label)}<b>▾</b></button>`;
     }
     const tags = row.tags || [];
     el.insertAdjacentHTML('beforeend', `<div class="acc-tags">${tags.map(t => accTagChip(t,
