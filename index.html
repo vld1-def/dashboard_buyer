@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 01.12 23:00">
+  <meta name="build" content="build 02.12 08:30">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9590,6 +9590,7 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
 .acc-sg.is-on{background:#1f1f27;color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.4)}
 .acc-sg.is-on.is-ok em{background:rgba(34,197,94,.2);color:#4ade80}.acc-sg.is-on.is-bad em{background:rgba(239,68,68,.2);color:#f87171}
 .acc-sg.is-on.is-warn em{background:rgba(245,158,11,.2);color:#fbbf24}.acc-sg.is-on.is-ac em{background:rgba(139,92,246,.25);color:#d8ccff}
+.fl-ap-code{padding:1px 6px;border-radius:5px;background:rgba(255,255,255,.08);color:#e9e9ec;font:600 11px ui-monospace,Menlo,monospace;cursor:copy}
   </style>
   <link rel="stylesheet" href="tw.css?v=78b84dcb27">
 </head>
@@ -9850,7 +9851,7 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 01.12 23:00</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 02.12 08:30</div>
     </div>
   </aside>
 
@@ -49585,6 +49586,7 @@ window.flApPing = async function () {
 
    Чи спрацювало — дізнатись нема як (браузер мовчить в обидва боки),
    тому просто кілька разів перепитуємо місток. */
+const flIsMac = () => /Mac/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || '');
 window.flApStart = function () {
   if (!flAp || flAp.busy) return;
   const mine = flAp;
@@ -49737,12 +49739,22 @@ function flApHtml() {
     ? '<div class="fl-ap-help"><b>The AdsPower bridge is not running on this computer.</b> '
       + '<button type="button" class="fl-mini is-main" onclick="flApStart()">Start bridge</button> '
       + '<button type="button" class="fl-mini" onclick="flApPing()">Check again</button>'
-      + '<br><span class="fl-ap-dim">First time on this computer: download the three files into one '
-      + 'folder and run <b>adspower-bridge-install.bat</b> once — after that the Start button works. '
-      + '<a href="tools/adspower-bridge.py" download>adspower-bridge.py</a> · '
-      + '<a href="tools/adspower-bridge.bat" download>adspower-bridge.bat</a> · '
-      + '<a href="tools/adspower-bridge-install.bat" download>adspower-bridge-install.bat</a>. '
-      + 'Without the install step, run adspower-bridge.bat by hand and keep its window open. '
+      + (flIsMac()
+        /* «під macOS програмку, як на вінду»: той самий місток на Python,
+           установник робить застосунок, що відповідає на adsbridge://. */
+        ? '<br><span class="fl-ap-dim"><b>Mac</b>, first time: download '
+          + '<a href="tools/adspower-bridge.py" download>adspower-bridge.py</a> and '
+          + '<a href="tools/adspower-bridge-mac.sh" download>adspower-bridge-mac.sh</a> into Downloads, open Terminal and run '
+          + '<code class="fl-ap-code" title="Click to copy" onclick="navigator.clipboard&&navigator.clipboard.writeText(this.textContent);toast(\'Copied\',\'ok\',1200)">bash ~/Downloads/adspower-bridge-mac.sh</code> — '
+          + 'it needs Python 3 (python.org). After that the Start button works. '
+          + '<a href="tools/adspower-bridge.bat" download style="opacity:.6">Windows files</a>. '
+        : '<br><span class="fl-ap-dim">First time on this computer: download the three files into one '
+          + 'folder and run <b>adspower-bridge-install.bat</b> once — after that the Start button works. '
+          + '<a href="tools/adspower-bridge.py" download>adspower-bridge.py</a> · '
+          + '<a href="tools/adspower-bridge.bat" download>adspower-bridge.bat</a> · '
+          + '<a href="tools/adspower-bridge-install.bat" download>adspower-bridge-install.bat</a>. '
+          + 'Without the install step, run adspower-bridge.bat by hand and keep its window open. '
+          + 'On a Mac: <a href="tools/adspower-bridge-mac.sh" download>adspower-bridge-mac.sh</a>. ')
       + 'Works only where AdsPower runs; if the browser asks to allow access to devices on the '
       + 'local network, allow it.</span></div>'
     : a.bridge === 'noads'

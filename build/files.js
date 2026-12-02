@@ -1238,6 +1238,7 @@ window.flApPing = async function () {
 
    Чи спрацювало — дізнатись нема як (браузер мовчить в обидва боки),
    тому просто кілька разів перепитуємо місток. */
+const flIsMac = () => /Mac/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || '');
 window.flApStart = function () {
   if (!flAp || flAp.busy) return;
   const mine = flAp;
@@ -1390,12 +1391,22 @@ function flApHtml() {
     ? '<div class="fl-ap-help"><b>The AdsPower bridge is not running on this computer.</b> '
       + '<button type="button" class="fl-mini is-main" onclick="flApStart()">Start bridge</button> '
       + '<button type="button" class="fl-mini" onclick="flApPing()">Check again</button>'
-      + '<br><span class="fl-ap-dim">First time on this computer: download the three files into one '
-      + 'folder and run <b>adspower-bridge-install.bat</b> once — after that the Start button works. '
-      + '<a href="tools/adspower-bridge.py" download>adspower-bridge.py</a> · '
-      + '<a href="tools/adspower-bridge.bat" download>adspower-bridge.bat</a> · '
-      + '<a href="tools/adspower-bridge-install.bat" download>adspower-bridge-install.bat</a>. '
-      + 'Without the install step, run adspower-bridge.bat by hand and keep its window open. '
+      + (flIsMac()
+        /* «під macOS програмку, як на вінду»: той самий місток на Python,
+           установник робить застосунок, що відповідає на adsbridge://. */
+        ? '<br><span class="fl-ap-dim"><b>Mac</b>, first time: download '
+          + '<a href="tools/adspower-bridge.py" download>adspower-bridge.py</a> and '
+          + '<a href="tools/adspower-bridge-mac.sh" download>adspower-bridge-mac.sh</a> into Downloads, open Terminal and run '
+          + '<code class="fl-ap-code" title="Click to copy" onclick="navigator.clipboard&&navigator.clipboard.writeText(this.textContent);toast(\'Copied\',\'ok\',1200)">bash ~/Downloads/adspower-bridge-mac.sh</code> — '
+          + 'it needs Python 3 (python.org). After that the Start button works. '
+          + '<a href="tools/adspower-bridge.bat" download style="opacity:.6">Windows files</a>. '
+        : '<br><span class="fl-ap-dim">First time on this computer: download the three files into one '
+          + 'folder and run <b>adspower-bridge-install.bat</b> once — after that the Start button works. '
+          + '<a href="tools/adspower-bridge.py" download>adspower-bridge.py</a> · '
+          + '<a href="tools/adspower-bridge.bat" download>adspower-bridge.bat</a> · '
+          + '<a href="tools/adspower-bridge-install.bat" download>adspower-bridge-install.bat</a>. '
+          + 'Without the install step, run adspower-bridge.bat by hand and keep its window open. '
+          + 'On a Mac: <a href="tools/adspower-bridge-mac.sh" download>adspower-bridge-mac.sh</a>. ')
       + 'Works only where AdsPower runs; if the browser asks to allow access to devices on the '
       + 'local network, allow it.</span></div>'
     : a.bridge === 'noads'
