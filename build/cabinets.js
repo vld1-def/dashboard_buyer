@@ -541,6 +541,60 @@ async function cabColPlace(from, to) {
   if (!await cabViewSave()) { cabView.order = was; cabRender(); cabColsMenu(true); }
 }
 
+/* ПРЕСЕТИ КОЛОНОК: «додамо пресети, типу збережені стовпці». Пресет —
+   набір увімкнених колонок разом із їхнім порядком під назвою («Спенд»,
+   «Прілки», «Ліди»…). Живе в тому самому cab_view, тож переїжджає з
+   тобою на інший комп'ютер. Клік — увімкнути; той, що зараз діє,
+   підсвічено. */
+// Підпис пресета — ВИДИМІ колонки в їхньому порядку.
+const cabPresetSig = keys => JSON.stringify((keys || []).slice());
+const cabPresetKeys = p => (Array.isArray(p.order) ? p.order : CAB_COLS.map(c => c.key)).filter(k => (p.cols || {})[k] === 1);
+function cabPresetsHtml() {
+  const list = Array.isArray(cabView.presets) ? cabView.presets : [];
+  const cur = cabPresetSig(cabColsShown().map(c => c.key));
+  return `<p class="cab-pop-h">Presets</p><div class="cab-presets">${list.map((p, i) =>
+      `<span class="cab-preset${cabPresetSig(cabPresetKeys(p)) === cur ? ' is-on' : ''}">
+        <button type="button" onclick="cabPresetUse(${i})" title="Show these columns">${cabEsc(p.name)}</button>
+        <button type="button" class="cab-preset-x" onclick="cabPresetDrop(${i})" title="Delete the preset">×</button></span>`).join('')}
+    <button type="button" class="cab-preset-add" onclick="cabPresetSave()" title="Save the columns you see now, in this order">+ Save current</button></div>`;
+}
+async function cabPresetSave() {
+  const v = typeof ask === 'function'
+    ? await ask({ title: 'Save columns as a preset', ok: 'Save', cancel: 'Cancel',
+        fields: [{ key: 'n', label: 'Name', need: true, full: true, placeholder: 'e.g. Spend, Apps, Leads' }] })
+    : { n: prompt('Preset name') };
+  const name = String((v && v.n) || '').trim().slice(0, 30);
+  if (!name) return;
+  const list = (Array.isArray(cabView.presets) ? cabView.presets : []).filter(p => p.name !== name);
+  const shown = cabColsShown().map(c => c.key);
+  const cols = {}; shown.forEach(k => { cols[k] = 1; });
+  list.push({ name, cols, order: shown.concat(CAB_COLS.map(c => c.key).filter(k => !shown.includes(k))) });
+  const was = cabView.presets;
+  cabView.presets = list;
+  cabColsMenu(true);
+  if (!await cabViewSave()) { cabView.presets = was; cabColsMenu(true); }
+  else if (typeof toast === 'function') toast('Preset “' + name + '” saved', 'ok', 1800);
+}
+async function cabPresetUse(i) {
+  const p = (cabView.presets || [])[i]; if (!p) return;
+  const was = { cols: cabView.cols, order: cabView.order };
+  /* Явні нулі для всього, чого в пресеті немає: інакше «сама собою»
+     колонка (бюджет, інстали) лишалась би поверх вибраного набору. */
+  const cols = {};
+  CAB_COLS.forEach(c => { cols[c.key] = (p.cols || {})[c.key] === 1 ? 1 : 0; });
+  cabView.cols = cols; cabView.order = Array.isArray(p.order) ? p.order.slice() : cabView.order;
+  cabRender(); cabColsMenu(true);
+  if (!await cabViewSave()) { cabView.cols = was.cols; cabView.order = was.order; cabRender(); cabColsMenu(true); }
+}
+async function cabPresetDrop(i) {
+  const p = (cabView.presets || [])[i]; if (!p) return;
+  if (typeof ask === 'function' && !await ask({ title: 'Delete preset “' + p.name + '”?', danger: true, ok: 'Delete' })) return;
+  const was = cabView.presets;
+  cabView.presets = cabView.presets.filter((_, j) => j !== i);
+  cabColsMenu(true);
+  if (!await cabViewSave()) { cabView.presets = was; cabColsMenu(true); }
+}
+
 /* Список колонок. Малюємо в той самий вузол, що й меню дій: два
    плаваючі списки на екрані одночасно — це вже не вибір, а плутанина. */
 function cabColsMenu(keep) {
@@ -572,6 +626,7 @@ function cabColsMenu(keep) {
   box.innerHTML = `<p class="cab-pop-h">Geo before status</p>
     <div class="cab-geo-sws" title="Countries of the ads that are active or have spent today">${
       gb('flag', 'Flags')}${gb('code', 'Codes')}${gb('off', 'Hide')}</div>`
+    + cabPresetsHtml()
     + `<p class="cab-pop-h">Columns · drag to reorder</p>`
     + on.map(row).join('')
     + (off.length ? `<p class="cab-pop-h">Off</p>` + off.map(row).join('') : '');
