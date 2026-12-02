@@ -202,7 +202,13 @@ function cabViewShape(raw) {
            cols: (o.cols && typeof o.cols === 'object') ? o.cols : null,
            order: Array.isArray(o.order) ? o.order.map(String) : [],
            // Гео перед статусом: прапори, двобуквені коди або сховано.
-           geo: ['flag', 'code', 'off'].includes(o.geo) ? o.geo : 'flag' };
+           geo: ['flag', 'code', 'off'].includes(o.geo) ? o.geo : 'flag',
+           /* Пресети колонок. «оновив сторінку — пресет пропав»: це поле
+              тут не перелічувалось, і при завантаженні його відкидало,
+              хоч у базу воно й писалось. */
+           presets: Array.isArray(o.presets) ? o.presets.filter(p => p && p.name)
+             .map(p => ({ name: String(p.name).slice(0, 30), cols: (p.cols && typeof p.cols === 'object') ? p.cols : {},
+                          order: Array.isArray(p.order) ? p.order.map(String) : [] })) : [] };
 }
 
 /* Порожній вигляд і збережений «усе типове» — різні речі, і друге
@@ -210,7 +216,7 @@ function cabViewShape(raw) {
    виглядала б як відсутня. */
 function cabViewEmpty(v) {
   return !v || (!v.cols && !(v.pins || []).length && !(v.order || []).length
-    && (!v.geo || v.geo === 'flag'));
+    && (!v.geo || v.geo === 'flag') && !(v.presets || []).length);
 }
 
 function cabViewLocal(v) {
