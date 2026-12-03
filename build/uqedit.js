@@ -428,14 +428,21 @@ window.uqOvEdClose = function () { const el = document.getElementById('uq-ed'); 
 
 /* ── другий прохід ffmpeg ── */
 function uqPostArgs(v, out, opt) {
-  const args = ['-i', 'pp_in.mp4'];
+  /* opt.merged — ОДИН ПРОХІД: замість окремого кодування готової копії
+     граф накладань продовжує граф самої унікалізації (див. uqMergedArgs). */
+  const M = opt.merged || null;
+  const args = M ? M.pre.slice() : ['-i', 'pp_in.mp4'];
   const fc = [];
   let last = '[0:v]', n = 1;
+  if (M) {
+    fc.push('[0:v]' + (M.vf || 'null') + '[mv]'); last = '[mv]';
+    if (M.vol && !opt.noAudio) fc.push('[0:a]' + M.vol + '[ma]');
+  }
   /* ХУК ПОВЕРХ ВІДЕО: наше відео зсунуте на start (до того — чорне під
      хуком), хук без фону (зелений → colorkey, чорний → colorkey по
      чорному) і з плавним зникненням лягає зверху. Звук нашого відео
      зсувається разом із ним. */
-  let aSrc = '[0:a]', aFx = '';
+  let aSrc = (M && M.vol && !opt.noAudio) ? '[ma]' : '[0:a]', aFx = (M && M.vol && !opt.noAudio) ? '[ma]' : '';
   if (uqFx && out) {
     const W = out.w, H = out.h, S = Math.max(0, +uqFx.start || 0);
     const fi = n++;
@@ -443,7 +450,7 @@ function uqPostArgs(v, out, opt) {
     if (fa > 0) args.push('-ss', fa.toFixed(2));
     if (uqFx.dur && (fa > 0 || uqFxB(uqFx) < uqFx.dur - 0.05)) args.push('-t', fn.toFixed(2));
     args.push('-i', 'fx.' + uqFx.ext);
-    fc.push(S > 0 ? `[0:v]tpad=start_duration=${S.toFixed(2)}:start_mode=add:color=black[fb]` : `[0:v]null[fb]`);
+    fc.push(S > 0 ? `${last}tpad=start_duration=${S.toFixed(2)}:start_mode=add:color=black[fb]` : `${last}null[fb]`);
     const key = uqFxKey(uqFx);
     const kf = key === 'green' ? `,colorkey=0x00FF00:${uqFx.sim.toFixed(2)}:${uqFx.soft.toFixed(2)}`
       : key === 'black' ? `,colorkey=0x000000:${uqFx.sim.toFixed(2)}:${uqFx.soft.toFixed(2)}` : '';
@@ -455,7 +462,7 @@ function uqPostArgs(v, out, opt) {
     if (!opt.noAudio) {
       const ms = Math.round(S * 1000);
       const af = 'aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo';
-      fc.push(`[0:a]${af}${ms ? `,adelay=${ms}|${ms}` : ''}[fa0]`);
+      fc.push(`${aSrc}${af}${ms ? `,adelay=${ms}|${ms}` : ''}[fa0]`);
       if (uqFx.snd === 'both' && !opt.fxSilent) { fc.push(`[${fi}:a]${af}[fha]`, `[fa0][fha]amix=inputs=2:duration=longest:normalize=0[fa]`); }
       else fc.push(`[fa0]anull[fa]`);
       aSrc = '[fa]'; aFx = '[fa]';
@@ -515,6 +522,8 @@ function uqPostArgs(v, out, opt) {
     if (aFx) args.push('-map', aFx, '-c:a', 'aac', '-b:a', '128k');
     else if (!opt.noAudio || !uqFx) args.push('-map', '0:a?', '-c:a', 'copy');
   }
+  // Один прохід: кодування й метадані — ті самі, що в самої унікалізації.
+  if (M) { args.push(...M.tail); return { args, end }; }
   args.push('-c:v', 'libx264', '-preset', opt.preset || 'veryfast', '-crf', String(opt.quality || 20), '-pix_fmt', 'yuv420p');
   // Метадані — з першого проходу: там уже стоїть вибране в «Metadata».
   const mm = (document.getElementById('uq-meta') || {}).value || 'fake';
@@ -526,6 +535,47 @@ function uqPostArgs(v, out, opt) {
   args.push('-movflags', '+faststart+use_metadata_tags', 'pp_out.mp4');
   return { args, end };
 }
+
+/* ═══ ОДИН ПРОХІД ЗАМІСТЬ ДВОХ ═══
+   «пришвидшити унікалізацію»: з Effect чи Overlays кожен варіант
+   кодувався ДВІЧІ — спершу унікалізація, потім накладання по готовому
+   файлу. Тепер, коли хука-склейки (Hook) немає, граф накладань
+   продовжує граф унікалізації, і кодування одне. Беремо аргументи
+   звичайного проходу, виймаємо з них -vf/-af/звук і вихід, решту
+   (вхід з -ss/-t, метадані, кодек) лишаємо як є. Не вийшло —
+   цикл повторює варіант по-старому (p.__nomerge), тож гірше не стане. */
+const uqBuildArgs0 = uqBuildArgs;
+function uqMergedArgs(p, meta, quality, metaMode, preset, v) {
+  const a = uqBuildArgs0(p, meta, quality, metaMode, preset, null).slice();
+  if (a[a.length - 1] === 'out.mp4') a.pop();
+  const take = flag => { const i = a.indexOf(flag); if (i < 0) return ''; const val = a[i + 1]; a.splice(i, 2); return val; };
+  const vf = take('-vf'), vol = take('-af');
+  take('-c:a'); take('-b:a');
+  let mi = a.indexOf('-i');
+  // -t після входу став би опцією наступного входу (хука) — переносимо перед -i.
+  if (a[mi + 2] === '-t') { const t = a.splice(mi + 2, 2); a.splice(mi, 0, ...t); mi += 2; }
+  const pre = a.slice(0, mi + 2), tail = a.slice(mi + 2).concat(['out.mp4']);
+  return uqPostArgs(v || 1, uqOutFrame(p, meta), { quality, preset, noAudio: !!p.__mergeNoAudio,
+    merged: { pre, tail, vf, vol } }).args;
+}
+window.uqBuildArgs = function (p, meta, quality, metaMode, preset, cover) {
+  if (p && !cover && !p.__nomerge && uqPostNeeded() && !uqEnds.length && uqOutFrame(p, meta)) {
+    p.__merged = true;
+    return uqMergedArgs(p, meta, quality, metaMode, preset, p.__v);
+  }
+  if (p && p.__merged) delete p.__merged;
+  return uqBuildArgs0(p, meta, quality, metaMode, preset, cover);
+};
+/* Файли накладань і хука — у ФС цієї копії ffmpeg ДО першого проходу. */
+window.uqMergePrep = async function (ffw) {
+  if (!uqPostNeeded()) return;
+  const sig = uqOv.map(o => o.id).join(',') + '|' + uqEnds.map(e => e.id).join(',') + '|' + (uqFx ? uqFx.id : '');
+  if (ffw.__uqPost === sig) return;
+  for (let i = 0; i < uqOv.length; i++) await ffw.writeFile('ov' + i + '.png', uqOv[i].data.slice(0));
+  for (let i = 0; i < uqEnds.length; i++) await ffw.writeFile('end' + i + '.' + uqEnds[i].ext, uqEnds[i].data.slice(0));
+  if (uqFx) await ffw.writeFile('fx.' + uqFx.ext, uqFx.data.slice(0));
+  ffw.__uqPost = sig;
+};
 
 window.uqPostPass = async function (ffw, data, v, out, opt0) {
   const opt = Object.assign({ quality: 20, preset: 'veryfast' }, opt0 || {});

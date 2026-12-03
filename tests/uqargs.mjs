@@ -40,8 +40,8 @@ const defs = await page.evaluate(() => {
 });
 ok('поворот виключений за замовчуванням', defs.rotate === false, defs);
 ok('зсув кадру увімкнений', defs.shift === true, defs);
-ok('кроп, колір, розмір, зерно увімкнені',
-  defs.crop && defs.color && defs.size && defs.noise, defs);
+ok('кроп, колір, розмір увімкнені; зерно за замовчуванням вимкнене (найдорожчий фільтр)',
+  defs.crop && defs.color && defs.size && !defs.noise, defs);
 ok('кожен параметр має галочку в DOM',
   Object.values(defs).every(v => typeof v === 'boolean'), defs);
 

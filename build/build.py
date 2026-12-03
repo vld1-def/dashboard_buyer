@@ -602,7 +602,8 @@ rest = sub(rest,
 
 rest = sub(rest,
   "  { key:'noise',  label:'Зерно',     unit:'',   hint:'ледь помітний шум, свій на кожен кадр', min:2, max:24, step:1 },\n];",
-  "  { key:'noise',  label:'Зерно',     unit:'',   hint:'ледь помітний шум, свій на кожен кадр', min:2, max:24, step:1 },\n"
+  # «noise — відключай по дефолту»: зерно — найдорожчий фільтр.
+  "  { key:'noise',  label:'Зерно',     unit:'',   hint:'ледь помітний шум, свій на кожен кадр', min:2, max:24, step:1, off:true },\n"
   "  { key:'rotate', label:'Поворот',   unit:'°',  hint:'нахил кадру — найсильніший прийом, але втричі довше', min:0.2, max:4, step:0.1, off:true },\n];",
   'унікалізатор: поворот останнім і виключений')
 
@@ -2617,6 +2618,35 @@ rest = sub(rest,
   'унікалізатор: другий прохід (накладання, кінцівка)')
 i = rest.rindex('</body>')
 rest = rest[:i] + '<script>\n' + uqxjs.strip() + '\n</script>\n\n' + rest[i:]
+# УНІКАЛІЗАТОР: ОДИН ПРОХІД ЗАМІСТЬ ДВОХ (uqedit.js → uqMergedArgs).
+# Перед кодуванням кладемо в ФС файли хука/накладань; якщо об'єднаний
+# прохід не вдався — той самий варіант по-старому (два проходи).
+rest = sub(rest,
+  """            let code = await ffw.exec(uqBuildArgs(p, meta, quality, metaMode, preset, coverArg));
+""",
+  """            if (typeof uqMergePrep === 'function') await uqMergePrep(ffw);
+            let code = await ffw.exec(uqBuildArgs(p, meta, quality, metaMode, preset, coverArg));
+            if (code !== 0 && p.__merged) {
+              const lg = (ffw.__log || []).join(' ');
+              if (/matches no streams|Cannot find a matching stream|does not contain any stream|\\[0:a\\]/i.test(lg)) p.__mergeNoAudio = true;
+              else p.__nomerge = true;
+              if (ffw.__log) ffw.__log.length = 0;
+              code = await ffw.exec(uqBuildArgs(p, meta, quality, metaMode, preset, coverArg));
+              if (code !== 0 && p.__merged) {
+                p.__nomerge = true;
+                if (ffw.__log) ffw.__log.length = 0;
+                code = await ffw.exec(uqBuildArgs(p, meta, quality, metaMode, preset, coverArg));
+              }
+            }
+""",
+  'унікалізатор: один прохід із накладаннями')
+rest = sub(rest,
+  """            if (typeof uqPostNeeded === 'function' && uqPostNeeded())
+              data = await uqPostPass(ffw, data, v, uqOutFrame(p, meta), { quality, preset });""",
+  """            if (typeof uqPostNeeded === 'function' && uqPostNeeded() && !p.__merged)
+              data = await uqPostPass(ffw, data, v, uqOutFrame(p, meta), { quality, preset });""",
+  'унікалізатор: другий прохід лише без об\'єднання')
+
 # Accounts: мітки, файли, рядки таблицею (acctags.js) — доповнює вікно Accounts
 i = rest.rindex('</body>')
 rest = rest[:i] + '<script>\n' + accjs.strip() + '\n</script>\n\n' + rest[i:]

@@ -33,6 +33,20 @@ ok('зелений фон → хромакей по зеленому; звук �
 const ci = g.c.indexOf('fx.mp4');
 ok('обрізаний хук: -ss 10 -t 3 перед його входом, зникнення від кінця шматка', g.c[ci - 5] === '-ss' && g.c[ci - 4] === '10.00' && g.c[ci - 3] === '-t' && g.c[ci - 2] === '3.00' && g.c[ci - 1] === '-i'
   && /fade=t=out:st=2\.50/.test(g.c[g.c.indexOf('-filter_complex') + 1]), g.c.slice(ci - 6, ci + 1));
+/* ОДИН ПРОХІД: з Effect аргументи звичайного проходу вже містять хук. */
+const mg = await page.evaluate(() => {
+  uqFx = { id: 'm', name: 'snow.mp4', data: new Uint8Array(4), ext: 'mp4', url: '', dur: 3, key: 'black', auto: 'black', sim: 0.3, soft: 0.1, start: 2, fade: 0.5, snd: 'creative' };
+  const p = { crop: 3, volume: 1.5, trim: { head: 0.3, tail: 0.3 } };
+  const a = uqBuildArgs(p, { w: 1090, h: 1090, dur: 5 }, '23', 'strip', 'ultrafast', null);
+  const plain = uqBuildArgs({ crop: 3 }, { w: 1090, h: 1090, dur: 5 }, '23', 'strip', 'ultrafast', { kind: 'image', dur: 0.1 });
+  uqFx = null;
+  return { a, merged: p.__merged, plainMerged: !plain.includes('fx.mp4') };
+});
+const fcM = mg.a[mg.a.indexOf('-filter_complex') + 1] || '';
+ok('з Effect — один прохід: хук у тому ж графі, без pp_in', mg.merged && !mg.a.includes('pp_in.mp4') && mg.a.includes('fx.mp4') && /\[mv\]/.test(fcM) && /tpad=start_duration=2/.test(fcM), mg.a.join(' '));
+ok('обріз (-t) стоїть перед входом відео, а не перед хуком', mg.a.indexOf('-t') < mg.a.indexOf('-i'), mg.a.slice(0, 8));
+ok('гучність і зсув звуку в одному графі', /volume=1\.5dB\[ma\]/.test(fcM) && /\[ma\]aformat.*adelay=2000/.test(fcM), fcM);
+ok('з хуком-склейкою (Hook) — як раніше, без об\'єднання', mg.plainMerged);
 /* Справжній ffmpeg: вихід 1090x1090, довжина = 2 с + 5 с, є звук. */
 let haveFF = true;
 try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); } catch (e) { haveFF = false; }
@@ -58,6 +72,17 @@ if (haveFF) {
   let errC = '';
   try { run(strip(gc)); } catch (e) { errC = String(e.stderr || e.message).slice(0, 600); }
   const pc = errC ? null : probe('pp_out.mp4');
+  // один прохід справжнім ffmpeg: вихід 1090x1090, довжина = 2 + (5 − 0.6), зі звуком
+  fs.copyFileSync(path.join(d, 'pp_in.mp4'), path.join(d, 'in.mp4'));
+  let errM = '';
+  const t0 = Date.now();
+  try { run(strip(mg.a)); } catch (e) { errM = String(e.stderr || e.message).slice(0, 600); }
+  const tM = Date.now() - t0;
+  const pm = errM ? null : probe('out.mp4');
+  const vm = pm && pm.streams.find(s => s.codec_type === 'video');
+  ok('ffmpeg: один прохід — 1090x1090, 6.4 с, зі звуком', !errM && vm && vm.width === 1090 && Math.abs(+pm.format.duration - 6.4) < 0.4
+    && pm.streams.some(s => s.codec_type === 'audio'), errM || pm);
+  console.log('     (один прохід: ' + tM + ' мс)');
   ok('ffmpeg: обрізаний хук кодується, довжина = старт + відео', !errC && Math.abs(+pc.format.duration - 6) < 0.4, errC || pc && pc.format);
 } else ok('ffmpeg у системі немає — граф перевірено лише текстом', true);
 
