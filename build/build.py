@@ -2618,6 +2618,59 @@ rest = sub(rest,
   'унікалізатор: другий прохід (накладання, кінцівка)')
 i = rest.rindex('</body>')
 rest = rest[:i] + '<script>\n' + uqxjs.strip() + '\n</script>\n\n' + rest[i:]
+# УНІКАЛІЗАТОР: «Preparing the next file… — найдовший процес».
+# Під цим написом ховалось усе: перезапуск ffmpeg, читання файла, проба
+# і — найдовше — підняття додаткових копій ffmpeg ПО ЧЕРЗІ (кожна
+# вантажить ядро ~32 МБ і отримує свою копію відео). Тепер: ffmpeg
+# перезапускається лише після великого файла (через нього й був
+# перезапуск — пам'ять wasm не звільняється), копії піднімаються
+# паралельно, а статус каже, що саме відбувається.
+rest = sub(rest,
+  """    let firstFile = true;""",
+  """    let firstFile = true, uqPrevBig = false;""",
+  'унікалізатор: прапорець великого файла')
+rest = sub(rest,
+  """      if (!firstFile) { setStatus('Готую наступний файл…'); ff = await uqFreshFFmpeg(() => {}, onProgress); }""",
+  """      if (!firstFile && uqPrevBig) { setStatus('Restarting ffmpeg after a big file…'); ff = await uqFreshFFmpeg(() => {}, onProgress); }
+      else if (!firstFile) { try { await ff.deleteFile('out.mp4'); } catch (e) {} }
+      uqPrevBig = file.size > 40 * 1048576;
+      if (!firstFile) setStatus('Reading ' + file.name + ' (' + (file.size / 1048576).toFixed(1) + ' MB)…');""",
+  'унікалізатор: перезапуск лише після великого файла')
+rest = sub(rest,
+  """      const extra = [];
+      for (let j = 1; j < jobs && !uqStop; j++) {
+        try {
+          const ffw = await uqNewFFmpeg();
+          await ffw.writeFile('in.mp4', new Uint8Array(srcBuf.slice(0)));
+          await uqWriteCover(ffw);
+          extra.push(ffw);
+        } catch (e) {
+          // Не вистачило памʼяті на ще одну копію — працюємо тим, що вже є.
+          console.warn('uq: додаткова копія ffmpeg не піднялась', e);
+          break;
+        }
+      }
+""",
+  """      const extra = [];
+      if (jobs > 1 && !uqStop) {
+        setStatus(file.name + ' · starting ' + (jobs - 1) + ' more ffmpeg cop' + (jobs > 2 ? 'ies' : 'y') + '…');
+        /* Паралельно, а не по черзі: кожна копія вантажить ядро й пише
+           свою копію відео — по черзі це множило очікування на кількість копій. */
+        const got = await Promise.allSettled(Array.from({ length: jobs - 1 }, async () => {
+          const ffw = await uqNewFFmpeg();
+          await ffw.writeFile('in.mp4', new Uint8Array(srcBuf.slice(0)));
+          await uqWriteCover(ffw);
+          return ffw;
+        }));
+        got.forEach(g => {
+          if (g.status === 'fulfilled') extra.push(g.value);
+          // Не вистачило памʼяті на ще одну копію — працюємо тим, що вже є.
+          else console.warn('uq: додаткова копія ffmpeg не піднялась', g.reason);
+        });
+      }
+""",
+  'унікалізатор: копії ffmpeg паралельно')
+
 # УНІКАЛІЗАТОР: ОДИН ПРОХІД ЗАМІСТЬ ДВОХ (uqedit.js → uqMergedArgs).
 # Перед кодуванням кладемо в ФС файли хука/накладань; якщо об'єднаний
 # прохід не вдався — той самий варіант по-старому (два проходи).

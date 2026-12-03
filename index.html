@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 03.12 10:01">
+  <meta name="build" content="build 03.12 10:11">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9862,7 +9862,7 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 03.12 10:01</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 03.12 10:11</div>
     </div>
   </aside>
 
@@ -28200,7 +28200,7 @@ async function uqRun() {
     let ff = await uqFreshFFmpeg(setStatus, onProgress);
 
     const pending = () => uqFiles.some(f => !uqDone.has(f.name + '|' + f.size));
-    let firstFile = true;
+    let firstFile = true, uqPrevBig = false;
     while (pending() && !uqStop) {
     for (let fi = 0; fi < uqFiles.length && !uqStop; fi++) {
       const file = uqFiles[fi];
@@ -28209,7 +28209,10 @@ async function uqRun() {
       uqCurrent = fi;
       uqRenderFileList();
 
-      if (!firstFile) { setStatus('Preparing the next file…'); ff = await uqFreshFFmpeg(() => {}, onProgress); }
+      if (!firstFile && uqPrevBig) { setStatus('Restarting ffmpeg after a big file…'); ff = await uqFreshFFmpeg(() => {}, onProgress); }
+      else if (!firstFile) { try { await ff.deleteFile('out.mp4'); } catch (e) {} }
+      uqPrevBig = file.size > 40 * 1048576;
+      if (!firstFile) setStatus('Reading ' + file.name + ' (' + (file.size / 1048576).toFixed(1) + ' MB)…');
       firstFile = false;
 
       const meta = await uqProbe(file);
@@ -28493,17 +28496,21 @@ async function uqRun() {
 
       // Додаткові копії піднімаємо тільки якщо є що їм дати.
       const extra = [];
-      for (let j = 1; j < jobs && !uqStop; j++) {
-        try {
+      if (jobs > 1 && !uqStop) {
+        setStatus(file.name + ' · starting ' + (jobs - 1) + ' more ffmpeg cop' + (jobs > 2 ? 'ies' : 'y') + '…');
+        /* Паралельно, а не по черзі: кожна копія вантажить ядро й пише
+           свою копію відео — по черзі це множило очікування на кількість копій. */
+        const got = await Promise.allSettled(Array.from({ length: jobs - 1 }, async () => {
           const ffw = await uqNewFFmpeg();
           await ffw.writeFile('in.mp4', new Uint8Array(srcBuf.slice(0)));
           await uqWriteCover(ffw);
-          extra.push(ffw);
-        } catch (e) {
+          return ffw;
+        }));
+        got.forEach(g => {
+          if (g.status === 'fulfilled') extra.push(g.value);
           // Не вистачило памʼяті на ще одну копію — працюємо тим, що вже є.
-          console.warn('uq: додаткова копія ffmpeg не піднялась', e);
-          break;
-        }
+          else console.warn('uq: додаткова копія ffmpeg не піднялась', g.reason);
+        });
       }
 
       try {
