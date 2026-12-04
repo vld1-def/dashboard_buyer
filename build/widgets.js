@@ -976,11 +976,26 @@
         const parsed = raw ? JSON.parse(raw) : [];
         if (Array.isArray(parsed)) sheets = parsed;
       } catch (e) { sheets = []; }
+      if (typeof stLoadList === 'function') await stLoadList();
     }
     sheetsRender();
   }
 
   window.sheetsPick = function (i) {
+    /* Свої таблиці (sheetsown.js): «my:<id>» або «my:new». */
+    if (String(i).startsWith('my:')) {
+      if (typeof shCloseFile === 'function' && shFile) { shFile = null; }
+      if (typeof ctHide === 'function') ctHide();
+      const id = String(i).slice(3);
+      if (id === 'new') {
+        stCreate().then(d => { if (!d) sheetsRender(); });
+      } else stOpen(id);
+      return;
+    }
+    if (typeof stClose === 'function' && stActive()) {
+      stClose();
+      const del = document.querySelector('#sheets-panel .sh-del'); if (del) del.style.display = '';
+    }
     /* Таблиця креативів — наша, а не зовнішнє посилання, тому її
        немає в списку sheets (він зберігається на команду). Приходить
        окремим значенням, і перехоплюємо його ДО Number(): Number('cre')
@@ -1046,9 +1061,14 @@
        згортало б таблицю, яку щойно відкрили. */
     if (shFile) return;
 
-    sel.innerHTML = `<option value="cre"${sheetsIdx < 0 ? ' selected' : ''}>Creatives</option>`
+    const myId = typeof stActive === 'function' ? stActive() : '';
+    sel.innerHTML = `<option value="cre"${sheetsIdx < 0 && !myId ? ' selected' : ''}>Creatives</option>`
+      + (sheets.length ? '<optgroup label="Google / Notion">' : '')
       + sheets.map((s, i) =>
-      `<option value="${i}" ${i === sheetsIdx ? 'selected' : ''}>${String(s.name).replace(/</g, '&lt;')}</option>`).join('');
+      `<option value="${i}" ${i === sheetsIdx && !myId ? 'selected' : ''}>${String(s.name).replace(/</g, '&lt;')}</option>`).join('')
+      + (sheets.length ? '</optgroup>' : '')
+      + (typeof stOpts === 'function' ? stOpts(myId) : '');
+    if (myId) return;            // відкрита своя таблиця — її малює sheetsown.js
 
     /* Вибрана наша таблиця — решту цієї функції пропускаємо цілком:
        нижче вона ховає рамку й малює порожній стан, тобто затерла б
@@ -1188,6 +1208,21 @@
     });
     return shLibAt;
   }
+
+  window.shSaveAsTable = async function () {
+    if (!shFile || typeof stFromRows !== 'function') return;
+    const tab = shFile.tabs[shFile.idx] || shFile.tabs[0];
+    const { head, body } = shSplit(tab);
+    const name = String(shFile.name || 'Table').replace(/\.(csv|tsv|txt|xlsx|xls)$/i, '')
+      + (shFile.tabs.length > 1 ? ' · ' + tab.name : '');
+    if (body.length > 5000 && !await ask({ title: 'A big file', ok: 'Save',
+      body: body.length + ' rows. Tables in the CRM are comfortable up to a few thousand rows — save anyway?' })) return;
+    shFile = null;
+    document.getElementById('sh-filebar')?.classList.add('hidden');
+    document.getElementById('sh-table')?.classList.add('hidden');
+    await stFromRows(name, head || [], body);
+    sheetsRender();
+  };
 
   window.shChose = async function (file) {
     const inp = document.getElementById('sh-file');
@@ -1616,6 +1651,7 @@
          схожий на кнопку, і «сума не працює» означає «я не здогадався,
          куди тиснути». */
       + '<span class="sh-hint">Click row numbers to sum · shift for a range</span>'
+      + '<button class="sh-btn" onclick="shSaveAsTable()" title="Keep this file as your own table in the CRM — edit it here, share it with the team">Save as my table</button>'
       + '<button class="sh-btn sh-del" onclick="shCloseFile()">Close file</button>';
 
     const cell = (v, tag) => '<' + tag + '>' + shEsc(v) + '</' + tag + '>';

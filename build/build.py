@@ -2704,6 +2704,10 @@ rest = sub(rest,
 i = rest.rindex('</body>')
 rest = rest[:i] + '<script>\n' + accjs.strip() + '\n</script>\n\n' + rest[i:]
 
+# Sheets → свої таблиці (sheetsown.js): JSON-таблиці в crm_sheets, редактор у CRM
+i = rest.rindex('</body>')
+rest = rest[:i] + '<script>\n' + read('sheetsown.js').strip() + '\n</script>\n\n' + rest[i:]
+
 # ── Files у доці ──────────────────────────────────────────────────────
 # Іконка для кнопки, яку ми додали в шапку вище: док збирає її разом із
 # рештою (buildDock), а без свого рядка вона лишилась би з початковою
