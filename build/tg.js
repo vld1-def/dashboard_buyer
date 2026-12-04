@@ -329,3 +329,24 @@ window.tgNews = async function (onlyMe) {
     btns.forEach(b => b.disabled = false);
   }
 };
+
+/* ДЕ ЖИВЕ ДАШБОРД — для кнопки «Open FB LIVE» під сповіщеннями правил.
+   Функція в Supabase адреси сторінки не знає, тож сторінка сама кладе
+   її в свій рядок tg_links (лише якщо Telegram уже під'єднано і адреса
+   змінилась). Локальні файли й localhost не пишемо: з телефона за ними
+   нічого не відкриється. */
+async function tgRememberUrl() {
+  try {
+    if (!/^https:$/.test(location.protocol) || /localhost|127\.0\.0\.1/.test(location.hostname)) return;
+    if (typeof sb === 'undefined' || !sb.auth) return;
+    const { data: u } = await sb.auth.getUser();
+    const uid = u && u.user && u.user.id;
+    if (!uid) return;
+    const url = location.origin + location.pathname;
+    const { data } = await sb.from('tg_links').select('dash_url,chat_id').eq('user_id', uid).limit(1);
+    const row = (data || [])[0];
+    if (!row || !row.chat_id || row.dash_url === url) return;
+    await sb.from('tg_links').update({ dash_url: url }).eq('user_id', uid);
+  } catch (e) { /* не вийшло — кнопки FB LIVE просто не буде */ }
+}
+setTimeout(tgRememberUrl, 15000);

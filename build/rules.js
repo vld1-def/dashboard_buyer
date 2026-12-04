@@ -398,7 +398,8 @@ function rlWords(r) {
     return (m ? m.label : c.m) + ' ' + c.op + ' ' + v;
   };
   return (r.when || []).map(one).join(r.match === 'any' ? '  OR  ' : '  AND  ')
-    + (r.level === 'ad' && r.fs && r.fs.on ? '  ·  full stop ≥ ' + r.fs.pct + '%' : '');
+    + (r.act !== 'cut' && r.level === 'ad' && r.fs && r.fs.on ? '  ·  full stop ≥ ' + r.fs.pct + '%' : '')
+    + (r.act === 'cut' && r.cut ? '  →  cut budget ' + (r.cut.unit === '$' ? '$' + r.cut.v : r.cut.v + '%') : '');
 }
 
 /* Блок «Never check» угорі панелі: чипи кабінетів і рядок з
@@ -474,7 +475,8 @@ function rlPaint() {
           role="switch" aria-checked="${r.on !== false}" title="${r.on === false ? 'Switched off — click to switch on' : 'Switched on — click to switch off'}"><i></i></button>
         <span class="rl-name">${rlEsc(r.name || 'rule')}</span>
         <span class="rl-mode ${r.dry === false ? 'is-live' : ''}" title="${r.dry === false
-          ? 'Live: switches things off' : 'Report only: writes a line, touches nothing'}">${r.dry === false ? 'live' : 'report'}</span>
+          ? (r.act === 'cut' ? 'Live: changes budgets' : 'Live: switches things off') : 'Report only: writes a line, touches nothing'}">${r.dry === false ? 'live' : 'report'}</span>
+        ${rlCutBadge(r) ? `<span class="rl-lvl is-cut" title="Cuts the daily budget once (again only after it was changed by hand)">${rlEsc(rlCutBadge(r))}</span>` : ''}
         <span class="rl-lvl">${rlEsc(lvl)}</span>
         ${geo ? `<span class="rl-lvl">${rlEsc(geo)}</span>` : ''}
         ${rlOwn({ ...r, on: true }) ? '<span class="rl-lvl is-own" title="Only these creatives — general rules leave them alone">🎨 ' + r.crs.length + '</span>' : ''}
@@ -608,6 +610,61 @@ function rlFsFromForm(prev) {
            what: document.getElementById('rl-f-fs-what')?.value === 'campaigns' ? 'campaigns' : 'ads' };
 }
 
+/* ═══ ДІЯ ПРАВИЛА: ВИМКНУТИ АБО ЗМЕНШИТИ БЮДЖЕТ ═══
+
+   «не стопати, а просто бюджет зменшувати… на якийсь відсоток, чи
+   свій вказувати». Одне правило — одна дія, щоб не було плутанини: що
+   стоїть у цьому розділі, те правило й робить. Ріже один раз; удруге —
+   лише коли бюджет змінили (повернули руками), а оголошення досі погане.
+   Full stop вимикає, тож у правилі на бюджет його немає. */
+function rlActSec(r) {
+  const cut = r.act === 'cut';
+  const c = { v: 30, unit: '%', ...(r.cut || {}) };
+  return `<div class="rl-sec${rlSecShut('act') ? ' is-shut' : ''}" data-sec="act">
+      <h4 class="rl-sec-h" onclick="rlSecToggle(this)" title="Click to hide / show">Action</h4>
+      <div class="rl-seg" id="rl-f-act" data-v="${cut ? 'cut' : 'stop'}">
+        <button type="button" class="${cut ? '' : 'is-on is-red'}" data-a="stop" onclick="rlActSet('stop')">⛔ Stop the ad</button>
+        <button type="button" class="${cut ? 'is-on is-amb' : ''}" data-a="cut" onclick="rlActSet('cut')">📉 Cut the budget</button>
+      </div>
+      <div class="rl-form-bot rl-cut-box${cut ? '' : ' hidden'}" id="rl-cut-box">
+        <label class="rl-f"><span class="rl-f-l" title="Cut once. Again only when the budget was changed after that (e.g. put back by hand) and the ad is still bad. The budget is cut where it lives: the campaign (CBO) or the ad set (ABO); several bad ads under one budget = one cut per check.">Cut by <i class="rl-tipi">?</i></span>
+          <span class="rl-cut-in"><input class="rl-in is-num" id="rl-f-cut-v" type="number" min="0.01" step="1" value="${rlEsc(c.v)}">
+          <span class="rl-mini-seg" id="rl-f-cut-u" data-v="${c.unit === '$' ? '$' : '%'}">
+            <b class="${c.unit === '$' ? '' : 'is-on'}" onclick="rlCutUnit('%')">%</b><b class="${c.unit === '$' ? 'is-on' : ''}" onclick="rlCutUnit('$')">$</b></span></span></label>
+      </div>
+    </div>`;
+}
+window.rlActSet = function (a) {
+  const seg = document.getElementById('rl-f-act'); if (!seg) return;
+  seg.dataset.v = a;
+  seg.querySelectorAll('button').forEach(b => {
+    const on = b.dataset.a === a;
+    b.classList.toggle('is-on', on);
+    b.classList.toggle('is-red', on && a === 'stop');
+    b.classList.toggle('is-amb', on && a === 'cut');
+  });
+  document.getElementById('rl-cut-box')?.classList.toggle('hidden', a !== 'cut');
+  document.querySelector('.rl-sec[data-sec="fs"]')?.classList.toggle('hidden', a === 'cut');
+  const lab = document.getElementById('rl-f-live-l');
+  if (lab) lab.textContent = a === 'cut' ? 'Allowed to change budgets' : 'Allowed to switch things off';
+};
+window.rlCutUnit = function (u) {
+  const seg = document.getElementById('rl-f-cut-u'); if (!seg) return;
+  seg.dataset.v = u;
+  seg.querySelectorAll('b').forEach(b => b.classList.toggle('is-on', b.textContent === u));
+};
+function rlCutFromForm() {
+  const u = document.getElementById('rl-f-cut-u')?.dataset.v === '$' ? '$' : '%';
+  const v = Number(document.getElementById('rl-f-cut-v')?.value);
+  const ok = Number.isFinite(v) && v > 0 && (u === '$' || v <= 90);
+  return { v: ok ? v : (u === '%' ? 30 : 10), unit: u };
+}
+/* Мітка в списку: «📉 −30%» / «📉 −$20». */
+function rlCutBadge(r) {
+  if (r.act !== 'cut' || !r.cut) return '';
+  return '📉 −' + (r.cut.unit === '$' ? '$' + r.cut.v : r.cut.v + '%');
+}
+
 function rlBlank() {
   return { id: 'r' + Date.now().toString(36), name: '', on: true, dry: true,
            level: 'ad', match: 'all', minSpend: 10,
@@ -671,7 +728,8 @@ function rlForm(r, i) {
       <div class="rl-conds" id="rl-conds">${r.when.map(cond).join('')}</div>
       <button type="button" class="rl-mini" onclick="rlCondAdd()">+ condition</button>
     </div>
-${r.level === 'ad' ? rlFsSec(r) : ''}
+${rlActSec(r)}
+${r.level === 'ad' ? rlFsSec(r).replace('<div class="rl-sec', r.act === 'cut' ? '<div class="hidden rl-sec' : '<div class="rl-sec') : ''}
 
     <div class="rl-sec${rlSecShut('where') ? ' is-shut' : ''}" data-sec="where">
       <h4 class="rl-sec-h" onclick="rlSecToggle(this)" title="Click to hide / show">Where it applies</h4>
@@ -711,7 +769,7 @@ ${r.level === 'ad' ? rlFsSec(r) : ''}
            вимикається. Підпис під ним каже, що буде, якщо його НЕ
            чіпати: без цього «report only» лишалось жаргоном. -->
       <label class="rl-ax"><input type="checkbox" id="rl-f-live" ${r.dry === false ? 'checked' : ''}>
-        <span>Allowed to switch things off</span></label>
+        <span id="rl-f-live-l">${r.act === 'cut' ? 'Allowed to change budgets' : 'Allowed to switch things off'}</span></label>
     </div>
 
     <div class="rl-form-acts">
@@ -752,6 +810,8 @@ function rlFromForm() {
       .concat(String(document.querySelector('#rl-f-crs input')?.value || '').split(/[,;\n]+/))
       .map(x => String(x || '').trim()).filter(Boolean))],
     when: conds,
+    act: document.getElementById('rl-f-act')?.dataset.v === 'cut' ? 'cut' : 'stop',
+    cut: document.getElementById('rl-f-act')?.dataset.v === 'cut' ? rlCutFromForm() : null,
     fs: rlFsFromForm((rlEdit >= 0 ? (rlRules[rlEdit] || {}) : {}).fs)
   };
 }

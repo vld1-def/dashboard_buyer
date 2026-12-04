@@ -67,7 +67,8 @@ const CORS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS'
 };
 
-const FN_VERSION = 'rules-25';
+const FN_VERSION = 'rules-26';
+import { cardTree, CARD_FONTS, CARD_W, cut as cardCut, type Card } from './card.ts';
 const GRAPH = 'https://graph.facebook.com/v21.0';
 const DEADLINE_MS = 110_000;
 const ADS_LIMIT = 500;      // стеля списку оголошень на кабінет
@@ -197,6 +198,11 @@ type Rule = {
   /* FULL STOP (лише для level 'ad'; null — вимкнено, як і було). Див.
      «ФУЛ СТОП КРЕАТИВУ» нижче. */
   fs: FullStop | null;
+  /* ЩО РОБИТИ З ПОГАНИМ. 'stop' — вимкнути (як і було); 'cut' —
+     зменшити денний бюджет там, де він стоїть (кампанія CBO або адсет
+     ABO), один раз. Див. «ЗМЕНШЕННЯ БЮДЖЕТУ» нижче. */
+  act: 'stop' | 'cut';
+  cut: { v: number; unit: '%' | '$' } | null;
 };
 type FullStop = { pct: number; min: number; what: 'ads' | 'campaigns' };
 
@@ -487,7 +493,13 @@ async function loadRules(base: string, hdr: Json, owner: string):
         /* Full stop живе лише в правилі на оголошення: «якщо воно
            налаштоване на ad — додаємо нашу нову функцію, якщо ні — вона
            не активна». Вимкнений перемикач — null, правило як і було. */
-        fs: String(x.level || 'ad') === 'ad' && x.fs && x.fs.on === true ? {
+        act: String(x.act) === 'cut' ? 'cut' : 'stop',
+        cut: String(x.act) === 'cut' ? {
+          unit: String(x.cut?.unit) === '$' ? '$' : '%',
+          v: String(x.cut?.unit) === '$' ? ruleNum(x.cut?.v, 0.01, 100000, 10) : ruleNum(x.cut?.v, 1, 90, 30)
+        } : null,
+        // Full stop вимикає — у правилі, що ріже бюджет, його немає.
+        fs: String(x.act) !== 'cut' && String(x.level || 'ad') === 'ad' && x.fs && x.fs.on === true ? {
           pct: ruleNum(x.fs.pct, 1, 100, 50),
           min: Math.round(ruleNum(x.fs.min, 1, 100000, 3)),
           what: String(x.fs.what) === 'campaigns' ? 'campaigns' : 'ads'
@@ -1167,7 +1179,14 @@ type Hit = { rule: string; ruleName: string; level: string; id: string; name: st
              /* ID кампанії сутності. Їде в журнал (metrics.campaign): за
                 ним серія рахує, скільки оголошень цієї кампанії вже
                 погашено. Див. seriesCamps. */
-             campaign: string };
+             campaign: string;
+             /* Для зменшення бюджету і кнопок під повідомленням. */
+             act?: 'stop' | 'cut'; adset?: string; tokenId?: number;
+             cutV?: number; cutUnit?: '%' | '$';
+             holder?: string; holderLevel?: string; holderName?: string;
+             budFrom?: number; budTo?: number;     // у мінорних одиницях (центах)
+             more?: number;                        // ще поганих під тим самим бюджетом
+             skip?: string };                      // чому не різали (вже різали тощо)
 
 /* ═══ НОМЕР БРАУЗЕРА ═══
 
@@ -1236,6 +1255,127 @@ async function pauseAll(token: string, hits: Hit[]): Promise<void> {
     });
   }
 }
+
+/* ═══════════ ЗМЕНШЕННЯ БЮДЖЕТУ ═══════════
+
+   «не стопати, а просто бюджет зменшувати на компанії… на якийсь
+   відсоток, чи свій вказувати, наскільки». І далі: «тільки один раз
+   будемо це робити, або якщо ти побачиш що я потім руками повернув чи
+   змінився бюджет, то дальше можеш зменшувати якщо всерівно показники
+   погані».
+
+   Отже:
+     — бюджет живе або на кампанії (CBO), або на адсеті (ABO). Питаємо
+       адсет оголошення разом із його кампанією й ріжемо там, де стоїть
+       денний бюджет. Лайфтайм-бюджет не чіпаємо — пишемо чому;
+     — кілька поганих оголошень під одним бюджетом — ОДИН зріз за прогін;
+     — що ми поставили, пишемо в fb_budget_cuts. Наступний прогін бачить:
+       бюджет у Facebook досі той, що ми поставили, — не ріже вдруге.
+       Бюджет інший (його повернули чи змінили руками) — ріже знову;
+     — менше $1 (100 центів) не ставимо: Facebook такого не прийме. */
+const BUD_MIN = 100;
+
+async function graphGet(token: string, path: string): Promise<Json | null> {
+  try {
+    const res = await fetch(GRAPH + '/' + path + (path.includes('?') ? '&' : '?')
+      + 'access_token=' + encodeURIComponent(token));
+    const j = await res.json().catch(() => null);
+    if (!res.ok || !j || j.error) return { error: j?.error?.message || 'HTTP ' + res.status };
+    return j;
+  } catch (e) { return { error: (e as Error).message }; }
+}
+
+function cutTo(cur: number, unit: '%' | '$', v: number): number {
+  const n = unit === '%' ? Math.round(cur * (1 - v / 100)) : Math.round(cur - v * 100);
+  return Math.max(BUD_MIN, n);
+}
+
+async function cutAll(base: string, hdr: Json, token: string, cuts: Hit[], owner: string,
+                      preview: boolean, spare?: Set<string>): Promise<void> {
+  /* Хто тримає бюджет — один запит на адсет (чи кампанію). */
+  const holderOf = new Map<string, Json>();
+  for (const h of cuts) {
+    const start = h.level === 'campaign' ? h.id : h.level === 'adset' ? h.id : (h.adset || '');
+    const key = (h.level === 'campaign' ? 'c:' : 'a:') + (start || h.campaign);
+    if (!holderOf.has(key)) {
+      let info: Json;
+      if (h.level === 'campaign' || !start) {
+        const c = await graphGet(token, (start || h.campaign) + '?fields=id,name,daily_budget,lifetime_budget');
+        info = c && !c.error ? { camp: c } : { error: c?.error || 'no answer' };
+      } else {
+        const a = await graphGet(token, start
+          + '?fields=id,name,daily_budget,lifetime_budget,campaign{id,name,daily_budget,lifetime_budget}');
+        info = a && !a.error ? { adset: a, camp: a.campaign } : { error: a?.error || 'no answer' };
+      }
+      holderOf.set(key, info);
+    }
+    const info = holderOf.get(key) as Json;
+    if (info.error) { h.error = String(info.error); continue; }
+    const as = info.adset, cp = info.camp;
+    if (as && Number(as.daily_budget) > 0) {
+      h.holder = String(as.id); h.holderLevel = 'adset'; h.holderName = String(as.name || as.id);
+      h.budFrom = Number(as.daily_budget);
+    } else if (cp && Number(cp.daily_budget) > 0) {
+      h.holder = String(cp.id); h.holderLevel = 'campaign'; h.holderName = String(cp.name || cp.id);
+      h.budFrom = Number(cp.daily_budget);
+    } else {
+      h.skip = (as && Number(as.lifetime_budget) > 0) || (cp && Number(cp.lifetime_budget) > 0)
+        ? 'lifetime budget — not cut' : 'no daily budget found';
+    }
+  }
+
+  /* Один бюджет — один зріз: перше влучання ріже, решта лише рахується. */
+  const first = new Map<string, Hit>();
+  for (const h of cuts) {
+    if (!h.holder || h.error || h.skip) continue;
+    const f = first.get(h.holder);
+    if (f) { f.more = (f.more || 0) + 1; h.skip = 'same budget'; continue; }
+    first.set(h.holder, h);
+  }
+  if (!first.size) return;
+
+  /* Що ми ставили минулого разу. Таблиці немає — краще різати, ніж ні,
+     але без пам'яті різали б щопрогону, тож про це скаже problems. */
+  let prior = new Map<string, number>();
+  try {
+    const ids = [...first.keys()].map(encodeURIComponent).join(',');
+    const rows = await pgGet(base, hdr, 'fb_budget_cuts?select=holder_id,set_to&holder_id=in.(' + ids + ')');
+    prior = new Map(rows.map(r => [String(r.holder_id), Number(r.set_to)]));
+  } catch (e) {
+    for (const h of first.values()) { h.skip = 'no fb_budget_cuts table — run RULES_BUDGET_CUT.sql'; }
+    return;
+  }
+
+  for (const [holder, h] of first) {
+    const cur = Number(h.budFrom);
+    if (spare?.has(holder)) { h.skip = 'budget put back from Telegram today'; continue; }
+    if (prior.has(holder) && prior.get(holder) === cur) { h.skip = 'already cut'; continue; }
+    if (cur <= BUD_MIN) { h.skip = 'already at the minimum'; continue; }
+    h.budTo = cutTo(cur, h.cutUnit || '%', Number(h.cutV || 0));
+    if (h.dry || preview) continue;
+    h.acted = true;
+    try {
+      const res = await fetch(GRAPH + '/' + holder, {
+        method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ access_token: token, daily_budget: String(h.budTo) }).toString()
+      });
+      const j = await res.json().catch(() => null);
+      if (!res.ok || !j || j.error) throw new Error(j?.error?.error_user_msg || j?.error?.message || 'HTTP ' + res.status);
+      h.ok = true;
+      await fetch(base + '/rest/v1/fb_budget_cuts?on_conflict=holder_id', {
+        method: 'POST', headers: { ...hdr, Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({ holder_id: holder, holder_level: h.holderLevel, account_id: h.account,
+                               created_by: owner || null, rule_id: h.rule, was: cur, set_to: h.budTo,
+                               at: new Date().toISOString() })
+      }).catch(() => null);
+    } catch (e) { h.ok = false; h.error = (e as Error).message; }
+  }
+}
+
+/* Що з цього варто показати людині: зріз (зроблений, звітний чи
+   невдалий). «Вже різали» і «той самий бюджет» — ні: інакше кожні
+   15 хвилин приходило б те саме. */
+const cutShown = (h: Hit): boolean => !h.skip && (h.budTo !== undefined || !!h.error);
 
 /* ═══════════ СЕРІЯ: ГАСИМО КАМПАНІЮ, А НЕ ДОБИВАЄМО ПО ОДНОМУ ═══════════
 
@@ -1529,38 +1669,284 @@ async function tgPost(token: string, chat: string, text: string): Promise<string
   } catch (e) { return 'failed: ' + (e as Error).message; }
 }
 
+/* ═══════════ КАРТИНКА + КНОПКИ ═══════════
+
+   «зображення мені подобаються давай інтегруємо, але чомусь в боті не
+   прикріплюються кнопки до повідомлення, тільки нижнє меню є».
+
+   Кнопки не прикріплювались, бо їх і не було: повідомлення несло
+   reply_markup із НИЖНІМ меню, а в Telegram у повідомлення лише одна
+   клавіатура — або нижня, або під ним. Тепер під сповіщенням inline-
+   кнопки («↩ Turn back on», «↩ Back to $50», «Open FB LIVE»), а нижнє
+   меню лишається, бо воно постійне (is_persistent) і вже стоїть у чаті.
+
+   Картинку малює satori (дерево з card.ts → SVG) і resvg (SVG → PNG).
+   Не вийшло намалювати (шрифти не скачались, бібліотека не стала) —
+   шлемо текст, як і раніше, але вже з кнопками. Сповіщення не має
+   пропасти через картинку. */
+
+let cardLib: Promise<{ satori: (t: unknown, o: Json) => Promise<string>; Resvg: any; fonts: Json[] }> | null = null;
+let cardErr = '';
+const FONT_CDN = ['https://cdn.jsdelivr.net/npm/@fontsource/inter@5.0.18/files/',
+                  'https://unpkg.com/@fontsource/inter@5.0.18/files/'];
+
+async function fetchBin(urls: string[]): Promise<ArrayBuffer> {
+  let last = '';
+  for (const u of urls) {
+    try {
+      const r = await fetch(u);
+      if (r.ok) return await r.arrayBuffer();
+      last = u + ': HTTP ' + r.status;
+    } catch (e) { last = u + ': ' + (e as Error).message; }
+  }
+  throw new Error(last || 'nothing to fetch');
+}
+
+function cardLoad() {
+  if (!cardLib) cardLib = (async () => {
+    const sat = await import('npm:satori@0.10.14');
+    const rv = await import('npm:@resvg/resvg-wasm@2.6.2');
+    await rv.initWasm(await fetchBin(['https://unpkg.com/@resvg/resvg-wasm@2.6.2/index_bg.wasm',
+                                      'https://cdn.jsdelivr.net/npm/@resvg/resvg-wasm@2.6.2/index_bg.wasm']));
+    const fonts = await Promise.all(CARD_FONTS.map(async f => ({
+      name: f.name, weight: f.weight, style: 'normal', data: await fetchBin(FONT_CDN.map(b => b + f.url)) })));
+    return { satori: (sat as any).default || (sat as any).satori, Resvg: rv.Resvg, fonts };
+  })();
+  return cardLib;
+}
+
+async function cardPng(c: Card): Promise<Uint8Array | null> {
+  try {
+    const lib = await cardLoad();
+    const svg = await lib.satori(cardTree(c), { width: CARD_W, fonts: lib.fonts });
+    return new lib.Resvg(svg, { fitTo: { mode: 'width', value: CARD_W * 2 } }).render().asPng();
+  } catch (e) {
+    cardErr = (e as Error).message || 'render failed';
+    cardLib = null;          // наступна спроба — з нуля
+    return null;
+  }
+}
+
+function when(): string {
+  return new Date().toLocaleString('en-GB', { timeZone: 'Europe/Kyiv', weekday: 'short', day: 'numeric',
+    month: 'short', hour: '2-digit', minute: '2-digit' }).replace(',', ' ·');
+}
+
+const LEVEL_WORD: Record<string, string> = { ad: 'Ads', adset: 'Ad sets', campaign: 'Campaigns' };
+
+function stopCardOf(list: Hit[]): Card {
+  const h0 = list[0];
+  const SHOW = 6;
+  return {
+    kind: 'stop', dry: h0.dry, failed: list.filter(h => !h.dry && !h.ok).length,
+    rule: h0.ruleName,
+    sub: [LEVEL_WORD[h0.level] || h0.level, 'from ' + money(h0.minSpend),
+          h0.geos && h0.geos.length ? h0.geos.join('/') : 'any geo'].join(' · '),
+    rows: list.slice(0, SHOW).map(h => {
+      const a = h.agg;
+      const conv = h.conv === 'installs' ? a.installs : a.leads;
+      const pills = String(h.why || '').split(' · ').filter(Boolean).map(t => ({ t, bad: true }));
+      pills.push({ t: 'clicks ' + a.linkClicks, bad: false });
+      pills.push({ t: (h.conv === 'installs' ? 'installs ' : 'leads ') + conv, bad: false });
+      if (a.regs) pills.push({ t: 'regs ' + a.regs, bad: false });
+      if (a.purchases) pills.push({ t: 'deps ' + a.purchases, bad: false });
+      if (!h.dry && !h.ok && h.error) pills.unshift({ t: 'NOT STOPPED: ' + cardCut(h.error, 40), bad: true });
+      return {
+        name: (h.level !== 'ad' ? h.level + ': ' : '') + h.name,
+        sub: [h.level === 'campaign' ? '' : h.campaignName, 'cab ' + (h.account || h.cabName),
+              h.browser ? 'browser ' + h.browser : ''].filter(Boolean).join(' · '),
+        spend: money(a.spend), pills };
+    }),
+    more: Math.max(0, list.length - SHOW), when: when() };
+}
+
+function cutLabel(h: Hit): string {
+  return h.cutUnit === '$' ? '−' + money(Number(h.cutV)) : '−' + h.cutV + '%';
+}
+
+function cutCardOf(h: Hit, preview: boolean): Card {
+  const a = h.agg;
+  const conv = h.conv === 'installs' ? a.installs : a.leads;
+  return {
+    kind: 'cut', dry: h.dry || preview, rule: h.ruleName,
+    sub: (h.holderLevel === 'adset' ? 'ad set ' : 'campaign ') + (h.holderName || h.holder || '') + ' · ' + h.account,
+    label: cutLabel(h), from: money(Number(h.budFrom) / 100),
+    to: h.budTo !== undefined ? money(Number(h.budTo) / 100) : '—',
+    via: h.name, bad: String(h.why || '').split(' · ')[0] || '',
+    k1: 'spent ' + money(a.spend) + ' · ' + conv + (h.conv === 'installs' ? ' installs' : ' leads'),
+    k2: 'clicks ' + a.linkClicks, more: h.more || 0, error: h.error || '', when: when() };
+}
+
+function sumCardOf(stops: Hit[], cuts: Hit[]): Card {
+  const groups = tgGroup(stops, h => h.ruleName);
+  const cg = tgGroup(cuts, h => h.ruleName);
+  const rows = [
+    ...groups.map(([rule, l]) => ({ a: rule, b: l.length + (l[0].dry ? ' would stop' : ' stopped'),
+      c: money(l.reduce((s, h) => s + h.agg.spend, 0)) })),
+    ...cg.map(([rule, l]) => ({ a: rule, b: l.length + (l.length === 1 ? ' budget ' : ' budgets ') + cutLabel(l[0]),
+      c: money(l.reduce((s, h) => s + Number(h.budFrom || 0), 0) / 100) + ' › '
+         + money(l.reduce((s, h) => s + Number(h.budTo ?? h.budFrom ?? 0), 0) / 100) }))];
+  const SHOW = 8;
+  const t = when();
+  return { kind: 'sum', title: 'Rules check · ' + t.slice(-5),
+    sub: (groups.length + cg.length) + ' rule(s) fired',
+    kpi: [{ v: String(stops.filter(h => !h.dry && h.ok).length), l: 'ADS STOPPED', c: '#f87171' },
+          { v: String(cuts.filter(h => !h.dry && h.ok).length), l: 'BUDGETS CUT', c: '#fbbf24' },
+          { v: money(stops.reduce((s, h) => s + h.agg.spend, 0)), l: 'SPENT BY STOPPED', c: '' }],
+    rows: rows.slice(0, SHOW), more: Math.max(0, rows.length - SHOW), when: t };
+}
+
+/* Кнопка-дія. В callback_data влазить лише 64 байти, тож сама дія
+   лежить у tg_actions, а в кнопці — її id. */
+async function tgAction(base: string, hdr: Json, owner: string, kind: string, payload: Json): Promise<string> {
+  try {
+    const res = await fetch(base + '/rest/v1/tg_actions', {
+      method: 'POST', headers: { ...hdr, Prefer: 'return=representation' },
+      body: JSON.stringify({ created_by: owner, kind, payload })
+    });
+    if (!res.ok) return '';
+    const j = await res.json();
+    return String(j?.[0]?.id || '');
+  } catch (_e) { return ''; }
+}
+
+function liveUrl(dash: string): string {
+  const u = String(dash || Deno.env.get('DASH_URL') || '').trim();
+  if (!/^https:\/\//.test(u)) return '';
+  return u.replace(/#.*$/, '') + '#/cabinets';
+}
+
+function keysOf(act: { text: string; data: string } | null, dash: string): Json | null {
+  const row: Json[] = [];
+  if (act && act.data) row.push({ text: act.text, callback_data: act.data });
+  const u = liveUrl(dash);
+  if (u) row.push({ text: 'Open FB LIVE', url: u });
+  return row.length ? { inline_keyboard: [row] } : null;
+}
+
+async function tgPhoto(token: string, chat: string, png: Uint8Array, caption: string,
+                       keys: Json | null): Promise<string> {
+  try {
+    const fd = new FormData();
+    fd.append('chat_id', chat);
+    fd.append('caption', caption.slice(0, 1000));
+    fd.append('photo', new Blob([png], { type: 'image/png' }), 'rules.png');
+    if (keys) fd.append('reply_markup', JSON.stringify(keys));
+    const res = await fetch('https://api.telegram.org/bot' + token + '/sendPhoto', { method: 'POST', body: fd });
+    if (res.ok) return 'sent';
+    let why = 'HTTP ' + res.status;
+    try { why = (await res.json()).description || why; } catch (_e) { /* код */ }
+    return 'failed: ' + why;
+  } catch (e) { return 'failed: ' + (e as Error).message; }
+}
+
+async function tgPostKeys(token: string, chat: string, text: string, keys: Json | null): Promise<string> {
+  try {
+    const res = await fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ chat_id: chat, text: text.slice(0, 4000), disable_web_page_preview: true,
+                             ...(keys ? { reply_markup: keys } : tgKeysFor(chat)) })
+    });
+    if (res.ok) return 'sent';
+    let why = 'HTTP ' + res.status;
+    try { why = (await res.json()).description || why; } catch (_e) { /* код */ }
+    return 'failed: ' + why;
+  } catch (e) { return 'failed: ' + (e as Error).message; }
+}
+
+/* Картинка, а не вийшло — текст. Кнопки в обох випадках. */
+async function tgCard(token: string, chat: string, card: Card, caption: string, text: string,
+                      keys: Json | null): Promise<string> {
+  const png = await cardPng(card);
+  if (png) {
+    const r = await tgPhoto(token, chat, png, caption, keys);
+    if (r === 'sent') return r;
+  }
+  return tgPostKeys(token, chat, text, keys);
+}
+
+function cutText(h: Hit): string {
+  return (h.dry ? '\u{1F441} would cut ' : h.ok ? '\u{1F4C9} budget cut ' : '⚠ cut failed ')
+    + cutLabel(h) + ': ' + money(Number(h.budFrom) / 100) + ' → '
+    + (h.budTo !== undefined ? money(Number(h.budTo) / 100) : '—') + '\n'
+    + (h.holderLevel === 'adset' ? 'ad set ' : 'campaign ') + (h.holderName || '') + ' · \u{1F3E6} ' + h.account + '\n'
+    + 'because of ' + h.name + (h.why ? ': ' + h.why : '')
+    + (h.more ? '\n+' + h.more + ' more bad ad(s) under the same budget' : '')
+    + (h.error ? '\n⚠ ' + h.error : '');
+}
+
+const CARDS_MAX = 4;
+
 /* Пишемо кожному про його ж кабінети. Розкладу байдуже, хто натиснув —
    у нього власника немає взагалі, тож єдиний правильний адресат той,
    кому належить токен, із якого прийшов кабінет. */
-async function tgSend(base: string, hdr: Json, hits: Hit[]): Promise<string> {
-  if (!hits.length) return 'nothing to report';
+async function tgSend(base: string, hdr: Json, hits: Hit[], cuts: Hit[] = []): Promise<string> {
+  if (!hits.length && !cuts.length) return 'nothing to report';
   const token = Deno.env.get('TG_BOT_TOKEN') || '';
   if (!token) return 'not configured';
 
-  const byOwner = new Map<string, Hit[]>();
-  hits.forEach(h => {
-    if (!h.owner) return;
-    const list = byOwner.get(h.owner);
-    if (list) list.push(h); else byOwner.set(h.owner, [h]);
-  });
+  const byOwner = new Map<string, { stops: Hit[]; cuts: Hit[] }>();
+  const slot = (o: string) => { let v = byOwner.get(o); if (!v) { v = { stops: [], cuts: [] }; byOwner.set(o, v); } return v; };
+  hits.forEach(h => { if (h.owner) slot(h.owner).stops.push(h); });
+  cuts.forEach(h => { if (h.owner) slot(h.owner).cuts.push(h); });
   if (!byOwner.size) return 'nobody to notify';
 
   let links: Json[] = [];
-  try { links = await pgGet(base, hdr, 'tg_links?select=user_id,chat_id&chat_id=not.is.null'); }
-  catch (_e) { return 'no links table'; }
-  const chats = new Map(links.map(l => [String(l.user_id), String(l.chat_id)]));
+  try { links = await pgGet(base, hdr, 'tg_links?select=user_id,chat_id,dash_url&chat_id=not.is.null'); }
+  catch (_e) {
+    try { links = await pgGet(base, hdr, 'tg_links?select=user_id,chat_id&chat_id=not.is.null'); }
+    catch (_e2) { return 'no links table'; }
+  }
+  const chats = new Map(links.map(l => [String(l.user_id), l]));
 
   let sent = 0, unlinked = 0;
   const fails: string[] = [];
-  for (const [who, list] of byOwner) {
-    const chat = chats.get(who);
-    if (!chat) { unlinked++; continue; }
-    const r = await tgPost(token, chat, tgText(list));
-    if (r === 'sent') sent++; else fails.push(r);
+  const done = (r: string) => { if (r === 'sent') sent++; else fails.push(r); };
+  for (const [who, v] of byOwner) {
+    const link = chats.get(who);
+    if (!link) { unlinked++; continue; }
+    const chat = String(link.chat_id), dash = String(link.dash_url || '');
+    const groups = tgGroup(v.stops, h => h.ruleName + '|' + (h.dry ? 'd' : 'r'));
+    const onItems = (list: Hit[]) => list.filter(h => !h.dry && h.ok && h.tokenId)
+      .map(h => ({ id: h.id, level: h.level, account: h.account, token_id: h.tokenId }));
+
+    if (groups.length + v.cuts.length > CARDS_MAX) {
+      const items = onItems(v.stops);
+      const id = items.length ? await tgAction(base, hdr, who, 'on', { items }) : '';
+      const card = sumCardOf(v.stops, v.cuts);
+      const cap = 'Rules: ⛔ ' + v.stops.filter(h => !h.dry && h.ok).length + ' stopped · \u{1F4C9} '
+        + v.cuts.filter(h => !h.dry && h.ok).length + ' budgets cut';
+      done(await tgCard(token, chat, card, cap, tgText(v.stops) + (v.cuts.length ? '\n\n' + v.cuts.map(cutText).join('\n\n') : ''),
+        keysOf(id ? { text: '↩ Turn all ' + items.length + ' back on', data: 'r:on:' + id } : null, dash)));
+      continue;
+    }
+    for (const [, list] of groups) {
+      const items = onItems(list);
+      const id = items.length ? await tgAction(base, hdr, who, 'on', { items }) : '';
+      const h0 = list[0];
+      const okN = list.filter(h => !h.dry && h.ok).length, bad = list.filter(h => !h.dry && !h.ok).length;
+      const cap = (h0.dry ? '\u{1F441} ' + h0.ruleName + ' — would stop ' + list.length + ' (report only)'
+                          : '⛔ ' + h0.ruleName + ' — ' + okN + ' stopped' + (bad ? ', ⚠ ' + bad + ' failed' : ''))
+        + (h0.geos && h0.geos.length ? ' · ' + h0.geos.join('/') : '');
+      done(await tgCard(token, chat, stopCardOf(list), cap, tgText(list),
+        keysOf(id ? { text: items.length === 1 ? '↩ Turn back on' : '↩ Turn ' + items.length + ' back on',
+                      data: 'r:on:' + id } : null, dash)));
+    }
+    for (const h of v.cuts) {
+      let act: { text: string; data: string } | null = null;
+      if (!h.dry && h.ok && h.tokenId && h.holder) {
+        const id = await tgAction(base, hdr, who, 'budget', { token_id: h.tokenId, holder: h.holder,
+          level: h.holderLevel, name: h.holderName, account: h.account, was: h.budFrom, set_to: h.budTo });
+        if (id) act = { text: '↩ Back to ' + money(Number(h.budFrom) / 100), data: 'r:bud:' + id };
+      }
+      const cap = cutText(h).split('\n')[0] + ' · ' + (h.holderName || '');
+      done(await tgCard(token, chat, cutCardOf(h, false), cap, cutText(h), keysOf(act, dash)));
+    }
   }
   return sent + ' sent'
     + (unlinked ? ', ' + unlinked + ' not linked' : '')
-    + (fails.length ? ', ' + fails.length + ' failed (' + fails[0] + ')' : '');
+    + (fails.length ? ', ' + fails.length + ' failed (' + fails[0] + ')' : '')
+    + (cardErr ? ', pictures failed (' + cardErr + ') — sent as text' : '');
 }
 
 /* ПРО МЕРТВИЙ КАБІНЕТ — ОКРЕМИМ ПОВІДОМЛЕННЯМ, А НЕ РЯДКОМ У ЗВІТІ
@@ -1769,6 +2155,19 @@ Deno.serve(async (req) => {
   } catch (_e) { /* тіла може не бути */ }
 
   const { rules, leads, orphan, skip } = await loadRules(base, hdr, owner);
+  /* Що людина ПОВЕРНУЛА кнопкою під повідомленням за останню добу:
+     оголошення, увімкнені назад, і бюджети, повернуті назад. Правило
+     їх добу не чіпає — інакше кнопка працювала б рівно до наступного
+     прогону через 15 хвилин. */
+  const spare = new Set<string>();
+  try {
+    const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+    const done = await pgGet(base, hdr, 'tg_actions?select=kind,payload&done_at=gte.' + encodeURIComponent(since));
+    done.forEach(d => {
+      if (d.kind === 'on') (d.payload?.items || []).forEach((x: Json) => spare.add(String(x.id)));
+      if (d.kind === 'budget' && d.payload?.holder) spare.add(String(d.payload.holder));
+    });
+  } catch (_e) { /* немає таблиці — кнопок теж немає */ }
   let skippedCabs = 0;
   const maxAge = await snapLimit(base, hdr);
   const use = onlyRule ? rules.filter(r => r.id === onlyRule) : rules;
@@ -1786,6 +2185,9 @@ Deno.serve(async (req) => {
   const browsers = await browserMap(base, hdr);
   const problems: string[] = [];
   const hits: Hit[] = [];
+  // Правила «Cut the budget» — окремо: їх не вимикають, не рахують у
+  // серію й не пускають у full stop.
+  const cuts: Hit[] = [];
   // Full stop: креатив → кампанії й оголошення по всіх кабінетах.
   const fsPool = new Map<string, FsPool>();
   let scanned = 0, cabinets = 0, stale = 0;
@@ -2029,11 +2431,13 @@ Deno.serve(async (req) => {
         });
         ents.forEach(e => {
           if (!ruleHits(r, e.agg)) return;
+          if (spare.has(e.id)) return;
           /* Та сама сутність могла підпасти під два правила — вимикати
              її двічі немає сенсу, лишаємо перше влучання. Перевіряємо і
              батьків: вимкнена кампанія глушить усе під собою, тож окремо
              гасити її оголошення — марні запити й зайві рядки в журналі. */
           if (hits.some(h => h.id === e.id || h.id === e.adset || h.id === e.campaign)) return;
+          if (r.act === 'cut' && cuts.some(h => h.id === e.id)) return;
           /* Де саме збіглось гео — рахуємо тут, поки під рукою всі три
              назви. У листі їх уже немає, а питання «чому TJ під
              правилом BR» виникає саме там. */
@@ -2041,7 +2445,9 @@ Deno.serve(async (req) => {
             { what: 'оголошення', name: String(e.name || '') },
             { what: 'адсет',      name: String(e.adsetName || '') },
             { what: 'кампанія',   name: String(e.campaignName || '') }]) : null;
-          hits.push({ rule: r.id, ruleName: r.name, level: r.level, id: e.id,
+          (r.act === 'cut' ? cuts : hits).push({ rule: r.id, ruleName: r.name, level: r.level, id: e.id,
+                      act: r.act, adset: r.level === 'adset' ? e.id : e.adset, tokenId: Number(t.id),
+                      cutV: r.cut?.v, cutUnit: r.cut?.unit,
                       name: e.name, account, campaignName: e.campaignName,
                       campaign: e.campaign,
                       owner: String(t.created_by || ''), team: String(a.team_name || t.team_name || ''),
@@ -2132,7 +2538,7 @@ Deno.serve(async (req) => {
        всьому парку. Мертвий — позначаємо одразу (наступний прогін його
        вже не бере), шлемо сповіщення про бан і нічого не вимикаємо.
        Не змогли спитати (null) — діємо, як раніше. */
-    const hitCabs = [...new Set(hits.filter(h => accs.some(a => String(a.account_id) === h.account))
+    const hitCabs = [...new Set([...hits, ...cuts].filter(h => accs.some(a => String(a.account_id) === h.account))
       .map(h => h.account))];
     for (const account of hitCabs) {
       const st = await cabState(String(t.token), account);
@@ -2145,6 +2551,7 @@ Deno.serve(async (req) => {
                     word: st.word, reason: st.reason });
       const n = hits.filter(h => h.account === account).length;
       for (let i = hits.length - 1; i >= 0; i--) if (hits[i].account === account) hits.splice(i, 1);
+      for (let i = cuts.length - 1; i >= 0; i--) if (cuts[i].account === account) cuts.splice(i, 1);
       problems.push(account + ': ' + st.word + (st.reason ? ' (' + st.reason + ')' : '')
         + ' — ' + n + ' rule hit(s) not acted on, and the cabinet is marked so the next run skips it');
     }
@@ -2156,6 +2563,14 @@ Deno.serve(async (req) => {
        віддасть — це для прогонів, що впали на запасний аеродром. */
     const markErr = await markPaused(base, hdr, mineNow);
     if (markErr) problems.push(t.label + ': ' + markErr);
+
+    /* Бюджети. Оголошення, яке вже вимкнуло інше правило, бюджет не
+       ріже: воно й так більше не витрачає. */
+    const stopped = new Set(mineNow.map(h => h.id));
+    const cutsNow = cuts.filter(h => accs.some(a => String(a.account_id) === h.account)
+      && !stopped.has(h.id) && !stopped.has(h.adset || '') && !stopped.has(h.campaign));
+    for (const h of cuts) if (!cutsNow.includes(h) && accs.some(a => String(a.account_id) === h.account)) h.skip = 'stopped by another rule';
+    if (cutsNow.length) await cutAll(base, hdr, String(t.token), cutsNow, tokenOwner, forceDry, spare);
   }
 
   const fs = await fullStop(base, hdr, fsPool, hits, deaths.map(d => d.account),
@@ -2170,7 +2585,13 @@ Deno.serve(async (req) => {
   });
   await logRun(base, hdr, seen, cron);
 
-  const logged = await logHits(base, hdr, hits);
+  /* Зрізи — в той самий журнал, рівнем 'budget': серія й full stop
+     дивляться лише на ad/adset/campaign, тож їх не плутають. */
+  const cutsShown = cuts.filter(cutShown);
+  const logged = await logHits(base, hdr, [...hits, ...cutsShown.map(h => ({ ...h, level: 'budget',
+    agg: { ...h.agg, from: h.budFrom, to: h.budTo, holder: h.holder, holder_level: h.holderLevel,
+           holder_name: h.holderName, more: h.more, cut: (h.cutUnit === '$' ? '$' : '') + h.cutV + (h.cutUnit === '%' ? '%' : ''),
+           entity_level: h.level } as unknown as Agg }))]);
   /* ПРЕВʼЮ В TELEGRAM НЕ ЙДЕ.
 
      «Check now» — це погляд на екран: людина натиснула й дивиться
@@ -2178,7 +2599,7 @@ Deno.serve(async (req) => {
      лягало в стрічку між плановими прогонами, і розклад починав
      виглядати як випадковий: то раз на пів години, то двічі за
      десять хвилин. Розклад при цьому ніколи не мінявся. */
-  const telegram = forceDry ? 'preview — not sent' : await tgSend(base, hdr, hits);
+  const telegram = forceDry ? 'preview — not sent' : await tgSend(base, hdr, hits, cutsShown);
   /* Мертві кабінети — своїм повідомленням, і в попередньому перегляді
      теж мовчимо: preview не має слати нічого нікуди. */
   const telegramDead = forceDry ? 'preview — not sent' : await tgDead(base, hdr, deaths);
@@ -2205,6 +2626,14 @@ Deno.serve(async (req) => {
     paused: hits.filter(h => !h.dry && h.ok).length,
     would_pause: hits.filter(h => h.dry).length,
     failed: hits.filter(h => !h.dry && !h.ok).length,
+    cut: cutsShown.filter(h => !h.dry && h.ok).length,
+    would_cut: cutsShown.filter(h => h.dry || forceDry).length,
+    cuts: cutsShown.slice(0, 30).map(h => ({ rule: h.ruleName, id: h.id, name: h.name, account: h.account,
+      holder: h.holder, holder_level: h.holderLevel, holder_name: h.holderName,
+      from: h.budFrom, to: h.budTo, more: h.more || 0, dry: h.dry || forceDry, ok: h.ok,
+      error: h.error || undefined, why: h.why })),
+    cut_skipped: cuts.filter(h => h.skip && h.skip !== 'same budget').slice(0, 20)
+      .map(h => ({ name: h.name, holder: h.holderName, why: h.skip })),
     hits: hits.slice(0, 50).map(h => ({ rule: h.ruleName, level: h.level, id: h.id,
       name: h.name, account: h.account, dry: h.dry, ok: h.ok,
       error: h.error || undefined, spend: h.agg.spend, leads: h.agg.leads,

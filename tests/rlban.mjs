@@ -190,7 +190,7 @@ const pre = FN.indexOf('ПЕРЕД ДІЄЮ — ЧИ КАБІНЕТ ЩЕ ЖИВ�
 const pauseAt = FN.indexOf('await pauseAll(String(t.token), mineNow)');
 const block = pre > 0 ? FN.slice(pre, pauseAt) : '';
 ok('стан питаємо ДО вимкнення', pre > 0 && pre < pauseAt, { pre, pauseAt });
-ok('лише по кабінетах, де є влучання', /hitCabs = \[\.\.\.new Set\(hits/.test(block));
+ok('лише по кабінетах, де є влучання', /hitCabs = \[\.\.\.new Set\((\[\.\.\.hits, \.\.\.cuts\]|hits)/.test(block));
 ok('«не знаю» (null) не зупиняє дію', /if \(!st \|\| cabWatched\(st\.word\)\) continue;/.test(block));
 ok('мертвий позначаємо одразу', /await markDead\(base, hdr, tokenOwner, account, st\)/.test(block));
 ok('і шлемо сповіщення про бан', /deaths\.push\(/.test(block));

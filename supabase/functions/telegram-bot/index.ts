@@ -366,7 +366,7 @@ const FRESH_MIN = 5;
    ні йому, ні мені: ззовні свіжий код і старий виглядають однаково.
    Про fb-sync бот уже казав версію (вона приїжджає у відповіді
    прогону) — а про себе не казав нічого. Тепер каже. */
-const FN_VERSION = 'bot-15';
+const FN_VERSION = 'bot-16';
 /* Чекаємо довше, ніж 25 с: у кого десяток токенів, прогін за чверть
    хвилини не встигає, і кнопка щоразу відповідала «числа ще старі».
    Верхня межа тут не наша — Telegram чекає на відповідь вебхука
@@ -1307,6 +1307,104 @@ async function taskButton(token: string, base: string, hdr: Record<string, strin
   } catch (_e) { /* не відредагувалось — дія однаково виконана */ }
 }
 
+/* ═══ КНОПКИ ПІД СПОВІЩЕННЯМ ПРАВИЛ (fb-rules) ═══
+   «r:on:<id>»  — увімкнути назад вимкнені оголошення;
+   «r:bud:<id>» — повернути бюджет, який правило зменшило.
+   Сама дія лежить у tg_actions (у кнопку влазить лише 64 байти). Діє
+   лише власник: той, чий чат натиснув, має бути тим, кому належить
+   дія. Токен беремо його ж, за id. */
+const GRAPH = 'https://graph.facebook.com/v21.0';
+
+async function ruleButton(token: string, base: string, hdr: Record<string, string>,
+                          cb: Record<string, any>): Promise<void> {
+  const chat = cb?.message?.chat?.id;
+  const msgId = Number(cb?.message?.message_id || 0);
+  const [, act, id] = String(cb.data || '').split(':');
+  if (!chat || !id || !/^[0-9a-f-]{36}$/i.test(id)) return;
+  const who = await pick(base, hdr, 'tg_links?select=user_id&chat_id=eq.' + encodeURIComponent(String(chat)) + '&limit=1');
+  const row = await pick(base, hdr, 'tg_actions?select=id,created_by,kind,payload,done_at&id=eq.' + id + '&limit=1');
+  if (!who.length || !row.length || String(row[0].created_by) !== String(who[0].user_id)) {
+    await reply(token, chat, 'This button is not yours or has expired.');
+    return;
+  }
+  const a = row[0] as Record<string, any>;
+  if (a.done_at) { await reply(token, chat, 'Already done: ' + (a.done_note || '')); return; }
+  const tokOf = new Map<number, string>();
+  const tok = async (tid: number): Promise<string> => {
+    if (tokOf.has(tid)) return tokOf.get(tid) as string;
+    const t = await pick(base, hdr, 'fb_tokens?select=token&id=eq.' + Number(tid)
+      + '&created_by=eq.' + encodeURIComponent(String(a.created_by)) + '&limit=1');
+    const v = String(t[0]?.token || '');
+    tokOf.set(tid, v);
+    return v;
+  };
+  const post = async (t: string, obj: string, body: Record<string, string>): Promise<string> => {
+    try {
+      const res = await fetch(GRAPH + '/' + obj, { method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ access_token: t, ...body }).toString() });
+      const j = await res.json().catch(() => null);
+      if (!res.ok || !j || j.error) return String(j?.error?.error_user_msg || j?.error?.message || 'HTTP ' + res.status);
+      return '';
+    } catch (e) { return (e as Error).message; }
+  };
+
+  let note = '';
+  if (act === 'on' && a.kind === 'on') {
+    const items: Record<string, any>[] = Array.isArray(a.payload?.items) ? a.payload.items : [];
+    let okN = 0; const errs: string[] = [];
+    for (const it of items) {
+      const t = await tok(Number(it.token_id));
+      if (!t) { errs.push('no token'); continue; }
+      const e = await post(t, String(it.id), { status: 'ACTIVE' });
+      if (e) { errs.push(e); continue; }
+      okN++;
+      const col = it.level === 'adset' ? 'adset_id' : it.level === 'campaign' ? 'campaign_id' : 'ad_id';
+      await fetch(base + '/rest/v1/fb_ad_today?' + col + '=eq.' + encodeURIComponent(String(it.id)), {
+        method: 'PATCH', headers: { ...hdr, Prefer: 'return=minimal' },
+        body: JSON.stringify({ effective_status: 'ACTIVE' }) }).catch(() => null);
+    }
+    note = '✅ Turned back on: ' + okN + ' of ' + items.length
+      + (okN ? ' · rules leave them alone for 24 h' : '')
+      + (errs.length ? '\n⚠ ' + errs[0] : '');
+  } else if (act === 'bud' && a.kind === 'budget') {
+    const p = a.payload || {};
+    const t = await tok(Number(p.token_id));
+    const e = t ? await post(t, String(p.holder), { daily_budget: String(Number(p.was)) }) : 'no token';
+    if (!e) {
+      // Пам'ять правила: тепер у Facebook стоїть «was», тож запис про зріз не збігається —
+      // але добу правило цей бюджет не чіпає (fb-rules дивиться на tg_actions).
+      await fetch(base + '/rest/v1/fb_budget_cuts?holder_id=eq.' + encodeURIComponent(String(p.holder)), {
+        method: 'DELETE', headers: { ...hdr, Prefer: 'return=minimal' } }).catch(() => null);
+    }
+    note = e ? '⚠ Budget not changed: ' + e
+      : '✅ Budget back to $' + (Number(p.was) / 100).toFixed(2) + ' · rules leave it alone for 24 h';
+  } else return;
+
+  const okDone = /^✅/.test(note);
+  if (okDone) {
+    await fetch(base + '/rest/v1/tg_actions?id=eq.' + id, {
+      method: 'PATCH', headers: { ...hdr, Prefer: 'return=minimal' },
+      body: JSON.stringify({ done_at: new Date().toISOString(), done_note: note }) }).catch(() => null);
+  }
+  /* Підпис під картинкою (або текст) доповнюємо результатом; кнопку дії
+     прибираємо, посилання лишаємо. */
+  const kb = cb?.message?.reply_markup?.inline_keyboard;
+  const keep = Array.isArray(kb) ? kb.map((r: any[]) => r.filter(b => b.url)).filter((r: any[]) => r.length) : [];
+  const markup = okDone ? { inline_keyboard: keep } : cb?.message?.reply_markup;
+  const isPhoto = Array.isArray(cb?.message?.photo);
+  const old = String((isPhoto ? cb?.message?.caption : cb?.message?.text) || '');
+  try {
+    await fetch('https://api.telegram.org/bot' + token + (isPhoto ? '/editMessageCaption' : '/editMessageText'), {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ chat_id: chat, message_id: msgId,
+        ...(isPhoto ? { caption: (old + '\n\n' + note).slice(0, 1000) }
+                    : { text: (old + '\n\n' + note).slice(0, 4000), disable_web_page_preview: true }),
+        reply_markup: markup })
+    });
+  } catch (_e) { await reply(token, chat, note); }
+}
+
 Deno.serve(async (req) => {
   /* Telegram чекає 200 майже на все. Відповідь 500 він вважає збоєм і
      надсилає те саме повідомлення знову і знову — тож помилки ковтаємо
@@ -1355,6 +1453,10 @@ async function handle(req: Request): Promise<Response> {
     if (cbChat && String(cb.data || '').startsWith('t:')) {
       await taskButton(token, base, hdr, cbChat, Number(cb?.message?.message_id || 0),
                        String(cb?.message?.text || ''), String(cb.data));
+      return new Response('ok', { status: 200 });
+    }
+    if (cbChat && String(cb.data || '').startsWith('r:')) {
+      await ruleButton(token, base, hdr, cb);
       return new Response('ok', { status: 200 });
     }
     if (cbChat) await answer(token, base, hdr, cbChat, String(cb.data || 'sum'));
