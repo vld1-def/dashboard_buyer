@@ -102,7 +102,7 @@ const CORS = {
 };
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-const FN_VERSION = '2026-11-13.1';
+const FN_VERSION = '2026-12-04.1';
 
 /* Спільний секрет звіряємо по всій довжині, а не до першої розбіжності. */
 
@@ -230,7 +230,10 @@ Deno.serve(async (req) => {
     let ladders: Json = { due: 0, done: [] };
     try { ladders = await runLadders(base, cronHdr); }
     catch (e) { ladders = { error: String((e as Error).message) }; }
-    return reply({ ...pj, ladders }, plans.status);
+    let budgets: Json = { due: 0, done: [] };
+    try { budgets = await runBudgetPlans(base, cronHdr); }
+    catch (e) { budgets = { error: String((e as Error).message) }; }
+    return reply({ ...pj, ladders, budgets }, plans.status);
   }
 
   const auth = req.headers.get('Authorization') || '';
@@ -742,6 +745,145 @@ async function runLadders(base: string, svcHdr: Json): Promise<Json> {
       const why = String((e as Error).message).slice(0, 200);
       await finish('failed', why, '⚠ ' + tag + 'FAILED\n' + why);
     }
+  }
+  return { due: due.length, done: out };
+}
+
+/* ═══════════ БЮДЖЕТ ЗА РОЗКЛАДОМ ═══════════
+
+   «так як лімітку ставимо scheduled, так само ставити час, коли
+   піднімати бюджет». Рядки fb_budget_plan кладе сторінка (смуга
+   вибраного в дереві кабінета, «⏰ Schedule budget»); розклад той самий,
+   що й ліміт.
+
+   Бюджет читаємо ЖИВИЙ, у Facebook, у момент виконання — не зі знімка:
+   +20% о 10:00 і ще +20% о 14:00 мусять скластись, а знімок до 14:00
+   міг і не оновитись. Межі:
+     • стеля cap_major — вище неї не піднімаємо; уже на стелі — пропуск;
+     • удесятеро й більше за крок — відмова (зайвий нуль);
+     • менше 1.00 — не ставимо;
+     • запізнення понад PLAN_LATE_MIN — не виконуємо;
+     • лайфтайм-бюджет міняємо тим самим правилом, денний лишається денним.
+   Telegram — одне повідомлення на автора за прохід, а не по рядку. */
+const BPL_BATCH = 40;
+
+/* Нове значення в мінорних одиницях, або причина, чому ні. Чиста
+   функція — її ганяє tests/budplan.mjs. */
+function bplCalc(mode: string, val: number, curMinor: number, capMajor: number | null):
+  { to: number } | { skip: string } | { error: string } {
+  if (!(curMinor > 0)) return { error: 'no budget of its own (CBO/ABO) — nothing to change' };
+  const cur = curMinor / MINOR;
+  let v = mode === 'pct' ? cur * (1 + val / 100) : mode === 'add' ? cur + val : mode === 'set' ? val : NaN;
+  if (!Number.isFinite(v)) return { error: 'bad plan: ' + mode };
+  const capMinor = capMajor && capMajor > 0 ? Math.round(capMajor * MINOR) : 0;
+  let to = Math.round(v * MINOR);
+  if (to < MINOR) to = MINOR;
+  if (capMinor && to > curMinor && to > capMinor) {
+    if (curMinor >= capMinor) return { skip: 'already at the cap ' + (capMinor / MINOR) };
+    to = capMinor;
+  }
+  if (to === curMinor) return { skip: 'already ' + cur.toFixed(2) };
+  if (to > curMinor * 10 || to * 10 < curMinor) return { error: 'more than a tenfold change ('
+    + cur.toFixed(2) + ' → ' + (to / MINOR).toFixed(2) + ') — not done' };
+  return { to };
+}
+
+async function bplSet(base: string, hdr: Json, id: number, patch: Json, onlyIf = ''): Promise<Json[]> {
+  const res = await fetch(base + '/rest/v1/fb_budget_plan?id=eq.' + id + onlyIf, {
+    method: 'PATCH', headers: { ...hdr, Prefer: 'return=representation' }, body: JSON.stringify(patch)
+  });
+  return res.ok ? await res.json() : [];
+}
+
+async function runBudgetPlans(base: string, svcHdr: Json): Promise<Json> {
+  let due: Json[] = [];
+  try {
+    due = await rest(base, svcHdr, 'fb_budget_plan?status=eq.pending&run_at=lte.'
+      + encodeURIComponent(new Date().toISOString()) + '&order=run_at.asc&limit=' + BPL_BATCH);
+  } catch (e) {
+    const m = String((e as Error).message);
+    return { error: /fb_budget_plan|42P01|does not exist/i.test(m) ? 'no fb_budget_plan table yet' : m };
+  }
+  const out: Json[] = [];
+  const tell = new Map<string, string[]>();
+  const say = (owner: string, line: string) => { if (!tell.has(owner)) tell.set(owner, []); tell.get(owner)!.push(line); };
+  const toks = new Map<string, { token: string; team: string } | string>();
+
+  for (const p of due) {
+    const id = Number(p.id);
+    const owner = String(p.created_by || '');
+    const bare = String(p.account_id || '').replace(/^act_/, '');
+    const obj = String(p.obj_id || '');
+    const label = String(p.obj_name || obj);
+    const short = label.length > 40 ? '…' + label.slice(-39) : label;
+    const how = p.mode === 'set' ? '= ' + Number(p.val)
+      : (Number(p.val) >= 0 ? '+' : '') + Number(p.val) + (p.mode === 'pct' ? '%' : '$');
+    const late = (Date.now() - Date.parse(String(p.run_at))) / 60000;
+    if (late > PLAN_LATE_MIN) {
+      const got = await bplSet(base, svcHdr, id, { status: 'missed', done_at: new Date().toISOString(),
+        result: 'not run: ' + Math.round(late) + ' min late' }, '&status=eq.pending');
+      if (got.length) say(owner, '⏸ ' + short + ' ' + how + ' — missed (' + Math.round(late) + ' min late)');
+      out.push({ id, status: 'missed' });
+      continue;
+    }
+    const claimed = await bplSet(base, svcHdr, id, { status: 'running' }, '&status=eq.pending');
+    if (!claimed.length) { out.push({ id, status: 'taken' }); continue; }
+
+    let status = 'failed', result = '', was: number | null = null, now: number | null = null;
+    try {
+      const key = owner + '|' + bare;
+      if (!toks.has(key)) {
+        try {
+          const accs = await rest(base, svcHdr, 'fb_accounts?account_id=eq.' + encodeURIComponent(bare)
+            + '&created_by=eq.' + encodeURIComponent(owner) + '&select=token_id,team_name&limit=1');
+          if (!accs.length || !accs[0].token_id) throw new Error('cabinet not found among the author’s cabinets');
+          const t = await rest(base, svcHdr, 'fb_tokens?id=eq.' + Number(accs[0].token_id)
+            + '&select=token,scopes&limit=1');
+          if (!t.length || !t[0].token) throw new Error('the cabinet’s token is gone');
+          const sc = Array.isArray(t[0].scopes) ? t[0].scopes : [];
+          if (sc.length && !sc.includes('ads_management')) throw new Error('the token can only read (no ads_management)');
+          toks.set(key, { token: String(t[0].token), team: String(accs[0].team_name || '') });
+        } catch (e) { toks.set(key, String((e as Error).message)); }
+      }
+      const tk = toks.get(key)!;
+      if (typeof tk === 'string') throw new Error(tk);
+
+      const live = await graph('/' + encodeURIComponent(obj), tk.token, { fields: 'name,daily_budget,lifetime_budget' });
+      const daily = num(live.daily_budget) || 0, life = num(live.lifetime_budget) || 0;
+      const field = daily > 0 ? 'daily_budget' : life > 0 ? 'lifetime_budget' : '';
+      const cur = daily > 0 ? daily : life;
+      const c = bplCalc(String(p.mode), Number(p.val), field ? cur : 0, num(p.cap_major));
+      was = cur ? cur / MINOR : null;
+      if ('error' in c) throw new Error(c.error);
+      if ('skip' in c) {
+        status = 'skipped'; result = c.skip; now = was;
+        say(owner, '• ' + short + ' ' + how + ' — ' + c.skip);
+      } else {
+        await graph('/' + encodeURIComponent(obj), tk.token, { [field]: String(c.to) }, 'POST');
+        status = 'done'; now = c.to / MINOR;
+        result = (was ?? 0).toFixed(2) + ' → ' + now.toFixed(2) + (field === 'lifetime_budget' ? ' (lifetime)' : '');
+        say(owner, '✅ ' + short + ' ' + how + ': $' + (was ?? 0).toFixed(2) + ' → $' + now.toFixed(2));
+        if (tk.team) {
+          try {
+            await fetch(base + '/rest/v1/account_events', {
+              method: 'POST', headers: { ...svcHdr, Prefer: 'return=minimal' },
+              body: JSON.stringify([{ team_name: tk.team, account_id: bare, kind: 'pause', to_state: 'budget',
+                note: p.obj_kind + ' "' + label + '" budget ' + result + ' · scheduled', source: 'fb' }])
+            });
+          } catch (_e) { /* журнал — надбудова */ }
+        }
+      }
+    } catch (e) {
+      result = String((e as Error).message).slice(0, 300);
+      say(owner, '⚠ ' + short + ' ' + how + ' — FAILED: ' + result);
+    }
+    await bplSet(base, svcHdr, id, { status, result: result.slice(0, 500), was_major: was, now_major: now,
+      done_at: new Date().toISOString() });
+    out.push({ id, status });
+  }
+  for (const [owner, lines] of tell) {
+    await tgTell(base, svcHdr, owner, '⏰ Scheduled budget change\n'
+      + lines.slice(0, 25).join('\n') + (lines.length > 25 ? '\n…and ' + (lines.length - 25) + ' more' : ''));
   }
   return { due: due.length, done: out };
 }

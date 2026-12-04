@@ -71,7 +71,11 @@ const iWrite  = FN.indexOf("{ spend_cap: String(v) }, 'POST'");
 const iFlow = FN.indexOf('async function capFlow(');
 const iFlowEnd = FN.indexOf('/* ═══════════ ЗМІНА ЛІМІТУ ЗА РОЗКЛАДОМ');
 // «, 'POST')» — саме аргумент запису; «req.method !== 'POST')» сюди не входить.
-const posts = [...FN.matchAll(/, 'POST'\)/g)].map(m => m.index);
+/* Бюджет за розкладом пише daily_budget кампанії/адсета, не стелю — його
+   записи живуть у своєму розділі в кінці файлу і стелі не чіпають. */
+const iBud = FN.indexOf('/* ═══════════ БЮДЖЕТ ЗА РОЗКЛАДОМ');
+const posts = [...FN.matchAll(/, 'POST'\)/g)].map(m => m.index).filter(i => iBud < 0 || i < iBud);
+ok('бюджет за розкладом не пише стелю', iBud < 0 || !/spend_cap/.test(FN.slice(iBud)));
 ok('усі записи у Graph живуть у capFlow', iWrite > 0 && posts.length >= 1
   && posts.every(i => i > iFlow && i < iFlowEnd), posts);
 ok('ads_management перевіряється до запису', iScope > 0 && iScope < iWrite);

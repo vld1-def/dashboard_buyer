@@ -714,6 +714,7 @@ async function cdLoad(account) {
   cdAcc = id;
   cdBtnSync();
   cdPaint();
+  cdBplLoad().then(() => { if (cdAcc === id) cdPaint(); });
 
   /* СТОВПЧИК «STATUS» ДОВГО БУВ ПОРОЖНІЙ, і причина була тут: колонку
      effective_status додали і в таблицю, і в fb-sync, а в цей select —
@@ -1469,7 +1470,9 @@ function cdMarkBarHtml(n) {
       ${camps.length ? `<button type="button" class="cd-tab cd-tab-tpl" onclick="cdSaveTemplates()"
         title="Save the picked campaign${camps.length > 1 ? 's' : ''} as launch template${camps.length > 1 ? 's' : ''} — launch into other cabinets later">\u2606 Save as template${camps.length > 1 ? 's (' + camps.length + ')' : ''}</button>` : ''}
       ${cdBudgetTargets().length ? `<button type="button" class="cd-tab" ${cdBusy ? 'disabled' : ''}
-        onclick="cdBudgetMany()" title="Change the budget of every picked campaign / ad set at once">Budget (${cdBudgetTargets().length})</button>` : ''}
+        onclick="cdBudgetMany()" title="Change the budget of every picked campaign / ad set at once">Budget (${cdBudgetTargets().length})</button>
+      <button type="button" class="cd-tab" ${cdBusy ? 'disabled' : ''}
+        onclick="cdBudgetSchedule()" title="Raise (or change) the budget at set times — like the scheduled limit">\u23F0 Schedule budget</button>` : ''}
       <button type="button" class="cd-tab" ${cdBusy ? 'disabled' : ''}
         onclick="cdFlipMany(false)">Switch off</button>
       <button type="button" class="cd-tab" ${cdBusy ? 'disabled' : ''}
@@ -1976,9 +1979,12 @@ function cdBudgetCell(n) {
   const txt = cdBudgetText(n.budget);
   if (!n.budget || (n.kind !== 'campaign' && n.kind !== 'ad set')) return txt;
   const nameEnc = encodeURIComponent(n.name || n.id);
+  const pl = cdBplFor(n.id);
   return `<button type="button" class="cd-bud" onclick="event.stopPropagation();`
     + ` cdBudgetEdit('${cdEsc(n.id)}', '${cdEsc(nameEnc)}')"`
-    + ` title="Change this ${n.kind} budget in Facebook">${txt}</button>`;
+    + ` title="Change this ${n.kind} budget in Facebook">${txt}</button>`
+    + (pl.length ? `<button type="button" class="cd-bud-plan" onclick="event.stopPropagation(); cdBplShow('${cdEsc(n.id)}')"`
+      + ` title="${cdEsc(pl.map(p => cdBplWhen(p.run_at) + ' ' + cdBplHow(p)).join(' · '))}">\u23F0${pl.length > 1 ? pl.length : ''}</button>` : '');
 }
 
 /* Ввід і підтвердження — окремими кроками, як у cdFlip. Тут це не
@@ -2270,5 +2276,149 @@ window.cdCopy = async function (id, nameEnc) {
   await ask({ title: 'Copy finished', only: true,
     body: '“' + newName + '”\n\n' + lines.join('\n\n')
         + '\n\nThe copies are paused. Press Sync now to see them here, then switch on what you need.' });
+};
+
+
+/* ═══════════ БЮДЖЕТ ЗА РОЗКЛАДОМ ═══════════
+
+   «так як лімітку ставимо scheduled, так само ставити час, коли
+   піднімати бюджет». Вибрати кампанії / адсети → «⏰ Schedule budget»:
+     на скільки — +20% · +10$ · 50 (поставити рівно);
+     о котрій   — «10:00» або кілька: «10:00, 14:00, 18:00», або «05.12 09:30»;
+     стеля      — «не вище $X», необовʼязково.
+   Кожен обʼєкт × кожен час — рядок у fb_budget_plan. Виконує fb-limit
+   щохвилинним розкладом, від ЖИВОГО бюджету в момент виконання, і пише
+   в Telegram. Біля бюджету в дереві — ⏰, клік показує і скасовує. */
+let cdBpl = [];
+async function cdBplLoad() {
+  if (!cdAcc || typeof sb === 'undefined') { cdBpl = []; return; }
+  try {
+    const { data, error } = await sb.from('fb_budget_plan')
+      .select('id,obj_id,obj_name,mode,val,cap_major,run_at')
+      .eq('status', 'pending').eq('account_id', String(cdAcc).replace(/^act_/, ''))
+      .order('run_at', { ascending: true });
+    cdBpl = error ? [] : (data || []);
+  } catch (_e) { cdBpl = []; }
+}
+const cdBplFor = id => (cdBpl || []).filter(p => String(p.obj_id) === String(id));
+function cdBplWhen(iso) {
+  const d = new Date(iso);
+  const t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? t
+    : d.toLocaleDateString([], { day: '2-digit', month: '2-digit' }) + ' ' + t;
+}
+function cdBplHow(p) {
+  const v = Number(p.val);
+  return (p.mode === 'set' ? '= ' + v : (v >= 0 ? '+' : '') + v + (p.mode === 'pct' ? '%' : '$'))
+    + (p.cap_major ? ' (max ' + Number(p.cap_major) + ')' : '');
+}
+/* «+20%» → {mode:'pct', val:20}; «-10$» → add −10; «50» / «50$» → set 50. */
+function cdBplParse(expr) {
+  const t = String(expr || '').replace(/\s+/g, '').replace(',', '.');
+  const m = t.match(/^([+-]?)(\d+(?:\.\d+)?)(%|\$)?$/);
+  if (!m) return null;
+  const n = Number(m[2]);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  if (!m[1]) return m[3] === '%' ? { mode: 'pct', val: n } : { mode: 'set', val: n };
+  const v = m[1] === '-' ? -n : n;
+  return m[3] === '%' ? { mode: 'pct', val: v } : { mode: 'add', val: v };
+}
+/* Те, що зробить сервер (bplCalc у fb-limit), — для екрана «було → стане». */
+function cdBplStep(pl, cur, cap) {
+  let v = pl.mode === 'pct' ? cur * (1 + pl.val / 100) : pl.mode === 'add' ? cur + pl.val : pl.val;
+  v = Math.max(1, Math.round(v * 100) / 100);
+  if (cap && v > cur && v > cap) v = cur >= cap ? cur : cap;
+  return v;
+}
+/* «10:00, 14:00» / «05.12 09:30» → дати в майбутньому, по зростанню. */
+function cdBplTimes(raw) {
+  const parse = typeof cabPlanParse === 'function' ? cabPlanParse : null;
+  if (!parse) return null;
+  const out = [];
+  for (const part of String(raw || '').split(/[;,]+/).map(x => x.trim()).filter(Boolean)) {
+    const d = parse(part);
+    if (!d || d <= new Date()) return { bad: part };
+    out.push(d);
+  }
+  out.sort((a, b) => a - b);
+  return out.length ? { at: out } : null;
+}
+
+window.cdBudgetSchedule = async function () {
+  const list = cdBudgetTargets();
+  if (!list.length) return;
+  const raw = await ask({ title: '⏰ Schedule budget · ' + list.length + ' item(s)', ok: 'Next',
+    body: 'How much at each time?\n\n+20%  — raise by 20%\n+10$  — raise by $10\n50  — set exactly 50\n(-20% / -10$ lower it)',
+    input: { value: '+20%', placeholder: '+20%  ·  +10$  ·  50' } });
+  if (raw === false) return;
+  const pl = cdBplParse(raw);
+  if (!pl) { toast('Not a budget change: ' + raw, 'error'); return; }
+
+  const next = new Date(Date.now() + 60 * 60000);
+  const rawT = await ask({ title: 'When?', ok: 'Next',
+    body: 'Your time, as on this computer. Several times — separate with commas.\n\n'
+      + '“10:00” — today (tomorrow if it has passed)\n“10:00, 14:00, 18:00” — each time\n“05.12 09:30” — that day',
+    input: { value: String(next.getHours()).padStart(2, '0') + ':00', placeholder: '10:00, 14:00' } });
+  if (rawT === false) return;
+  const tm = cdBplTimes(rawT);
+  if (!tm || tm.bad) { toast('Not a time: ' + (tm?.bad || rawT) + ' — use 10:00 or 05.12 10:00', 'error', 7000); return; }
+  if (tm.at.length > 12) { toast('Up to 12 times at once', 'error'); return; }
+
+  let cap = null;
+  if (pl.mode !== 'set' && (pl.val > 0)) {
+    const rawC = await ask({ title: 'Not above?', ok: 'Next',
+      body: 'Stop raising once a budget reaches this. Empty — no cap.',
+      input: { value: '', placeholder: 'e.g. 300' } });
+    if (rawC === false) return;
+    if (String(rawC).trim()) {
+      cap = Number(String(rawC).replace(',', '.').replace(/[^\d.]/g, ''));
+      if (!Number.isFinite(cap) || cap < 1) { toast('Not a cap: ' + rawC, 'error'); return; }
+    }
+  }
+
+  // Прев'ю — ланцюжком, як зробить сервер, якщо ніхто не чіпатиме руками.
+  const lines = list.slice(0, 10).map(x => {
+    let v = x.cur.v; const chain = [v.toFixed(2)];
+    for (let i = 0; i < tm.at.length; i++) { v = cdBplStep(pl, v, cap); chain.push(v.toFixed(2)); }
+    return (x.name.length > 34 ? '…' + x.name.slice(-33) : x.name) + (x.cur.kind === 'lifetime' ? ' (total)' : '')
+      + '\n   ' + (chain.length > 6 ? chain.slice(0, 2).join(' → ') + ' → … → ' + chain[chain.length - 1] : chain.join(' → '));
+  });
+  const up = pl.mode === 'set' ? list.some(x => pl.val > x.cur.v) : pl.val > 0;
+  const go = await ask({ title: 'Schedule ' + (list.length * tm.at.length) + ' change(s)?', ok: 'Schedule', danger: up,
+    body: tm.at.map(d => cdBplWhen(d.toISOString())).join(', ') + ':  ' + cdBplHow({ ...pl, cap_major: cap })
+      + '\n\n' + lines.join('\n') + (list.length > 10 ? '\n…and ' + (list.length - 10) + ' more' : '')
+      + '\n\nCounted from the live budget at that moment — a change by hand in between is respected.'
+      + '\nYou get a Telegram message after each run.' });
+  if (!go) return;
+
+  const rows = [];
+  for (const d of tm.at) for (const x of list) rows.push({
+    account_id: String(cdAcc).replace(/^act_/, ''), team_name: typeof currentTeam !== 'undefined' ? currentTeam : null,
+    obj_id: String(x.id), obj_kind: x.kind === 'campaign' ? 'campaign' : 'ad set', obj_name: x.name,
+    mode: pl.mode, val: pl.val, cap_major: cap, run_at: d.toISOString() });
+  const { error } = await sb.from('fb_budget_plan').insert(rows);
+  if (error) {
+    toast(/fb_budget_plan|does not exist|schema cache/i.test(error.message || '')
+      ? 'Scheduling is not set up yet — run FB_BUDGET_PLAN.sql in Supabase.' : 'Could not schedule: ' + error.message, 'error', 9000);
+    return;
+  }
+  toast('Scheduled ' + rows.length + ' budget change(s)', 'ok');
+  await cdBplLoad();
+  cdPaint();
+};
+
+window.cdBplShow = async function (id) {
+  const pl = cdBplFor(id);
+  if (!pl.length) return;
+  const name = pl[0].obj_name || id;
+  const go = await ask({ title: '⏰ ' + (name.length > 40 ? '…' + name.slice(-39) : name), ok: 'Cancel all', danger: true,
+    body: pl.map(p => cdBplWhen(p.run_at) + '   ' + cdBplHow(p)).join('\n') + '\n\nCancel these scheduled changes?' });
+  if (!go) return;
+  const { error } = await sb.from('fb_budget_plan').update({ status: 'cancelled' })
+    .in('id', pl.map(p => Number(p.id))).eq('status', 'pending');
+  if (error) { toast('Could not cancel: ' + error.message, 'error'); return; }
+  toast('Cancelled ' + pl.length, 'ok');
+  await cdBplLoad();
+  cdPaint();
 };
 </script>
