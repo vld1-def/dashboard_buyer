@@ -1468,6 +1468,8 @@ function cdMarkBarHtml(n) {
       <span class="cd-mkn">${n} picked</span>
       ${camps.length ? `<button type="button" class="cd-tab cd-tab-tpl" onclick="cdSaveTemplates()"
         title="Save the picked campaign${camps.length > 1 ? 's' : ''} as launch template${camps.length > 1 ? 's' : ''} — launch into other cabinets later">\u2606 Save as template${camps.length > 1 ? 's (' + camps.length + ')' : ''}</button>` : ''}
+      ${cdBudgetTargets().length ? `<button type="button" class="cd-tab" ${cdBusy ? 'disabled' : ''}
+        onclick="cdBudgetMany()" title="Change the budget of every picked campaign / ad set at once">Budget (${cdBudgetTargets().length})</button>` : ''}
       <button type="button" class="cd-tab" ${cdBusy ? 'disabled' : ''}
         onclick="cdFlipMany(false)">Switch off</button>
       <button type="button" class="cd-tab" ${cdBusy ? 'disabled' : ''}
@@ -2051,6 +2053,101 @@ window.cdBudgetEdit = async function (id, nameEnc) {
   } finally {
     cdBusy = false; cdPaint();
   }
+};
+
+/* ═══ БЮДЖЕТ КІЛЬКОХ ОДРАЗУ ═══
+
+   «Коли я вибираю декілька компаній можеш додати в picked ще зміна
+   бюджету, щоб не по одному». Беремо все вибране, у чого є свій
+   бюджет. Вибрана кампанія без свого бюджету (ABO) — тоді її адсети з
+   бюджетом: людина вибирала кампанію, а гроші живуть рівнем нижче.
+   Оголошення бюджету не мають — пропускаємо.
+
+   Одне поле на всіх, і воно розуміє чотири записи:
+     50     — поставити 50;
+     +20%   / -20%  — змінити на відсоток від поточного;
+     +10$   / -10$  — змінити на суму.
+   Перед зміною — екран БУЛО → СТАНЕ по кожному. Сервер (fb-pause)
+   міняє по одному id за запит, тож ідемо по черзі. */
+function cdBudgetTargets() {
+  if (!cdAcc || !cdMarked || !cdMarked.size) return [];
+  const out = new Map();
+  const add = (id, kind, name, b) => { if (b && !out.has(id)) out.set(id, { id, kind, name, cur: b }); };
+  (cdRows || []).forEach(r => {
+    const cid = String(r.campaign_id || ''), sid = String(r.adset_id || '');
+    const cb = cdBudget(r.campaign_daily_budget, r.campaign_lifetime_budget);
+    const sb_ = cdBudget(r.adset_daily_budget, r.adset_lifetime_budget);
+    if (cid && cdMarked.has(cid)) {
+      if (cb) add(cid, 'campaign', String(r.campaign_name || cid), cb);
+      else if (sid) add(sid, 'ad set', String(r.adset_name || sid), sb_);
+    }
+    if (sid && cdMarked.has(sid)) add(sid, 'ad set', String(r.adset_name || sid), sb_);
+  });
+  return [...out.values()];
+}
+/* «50» / «-20%» / «+10$» → нове число для поточного, або null. */
+function cdBudgetCalc(expr, cur) {
+  const t = String(expr || '').replace(/\s+/g, '').replace(',', '.');
+  const m = t.match(/^([+-]?)(\d+(?:\.\d+)?)(%|\$)?$/);
+  if (!m) return null;
+  const n = Number(m[2]);
+  if (!Number.isFinite(n)) return null;
+  let v;
+  if (!m[1] && !m[3]) v = n;                                  // 50 — поставити
+  else if (m[3] === '%') v = cur * (1 + (m[1] === '-' ? -n : n) / 100);
+  else if (!m[1] && m[3] === '$') v = n;                      // 50$ — теж «поставити»
+  else v = cur + (m[1] === '-' ? -n : n);
+  v = Math.round(v * 100) / 100;
+  return v >= 1 ? v : 1;                                      // менше 1.00 Facebook не прийме
+}
+window.cdBudgetMany = async function () {
+  const list = cdBudgetTargets();
+  if (!list.length) return;
+  const raw = await ask({
+    title: 'Budget for ' + list.length + ' item(s)',
+    body: '50 — set 50 · -20% / +20% — change by percent · -10$ / +10$ — change by amount',
+    ok: 'Next', input: { value: '', placeholder: '50  ·  -20%  ·  +10$' } });
+  if (raw === false) return;
+  const plan = list.map(x => ({ ...x, v: cdBudgetCalc(raw, x.cur.v) }));
+  if (plan.some(x => x.v === null)) { toast('Not a budget: ' + raw, 'error'); return; }
+  const todo = plan.filter(x => Math.abs(x.v - x.cur.v) >= 0.005);
+  if (!todo.length) { toast('Nothing to change — the budgets are already that'); return; }
+  const big = todo.some(x => x.v > x.cur.v * 10 || x.v * 10 < x.cur.v);
+  const up = todo.some(x => x.v > x.cur.v);
+  const lines = todo.slice(0, 12).map(x => (x.name.length > 34 ? '…' + x.name.slice(-33) : x.name)
+    + ' (' + x.kind + (x.cur.kind === 'lifetime' ? ', total' : '') + ')\n   '
+    + x.cur.v.toFixed(2) + '  →  ' + x.v.toFixed(2)).join('\n');
+  const go = await ask({ title: (big ? '⚠ ' : '') + 'Change ' + todo.length + ' budget(s)?', danger: up || big, ok: 'Change',
+    body: lines + (todo.length > 12 ? '\n…and ' + (todo.length - 12) + ' more' : '')
+      + (big ? '\n\n⚠ Some change more than ten times — check there is no extra or missing zero.' : '') });
+  if (!go) return;
+
+  cdBusy = true; cdPaint();
+  const step = typeof toastStep === 'function' ? toastStep() : null;
+  let good = 0; const bad = [];
+  try {
+    const { data: s } = await sb.auth.getSession();
+    for (let i = 0; i < todo.length; i++) {
+      const x = todo[i];
+      if (step) step.say('Budgets ' + (i + 1) + '/' + todo.length + ': ' + x.name + '…');
+      try {
+        const res = await fetch(SUPABASE_URL + '/functions/v1/fb-pause', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + (s?.session?.access_token || '') },
+          body: JSON.stringify({ account_id: cdAcc, ids: [x.id], budget: x.v, big })
+        });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j.error || 'HTTP ' + res.status);
+        if (j.changed) { cdSetBudget(x.id, j.now); good++; }
+        else bad.push(x.name + ': ' + (j.note || 'not changed'));
+      } catch (e) { bad.push(x.name + ': ' + (e.message || e)); }
+    }
+  } finally {
+    if (step) step.done('');
+    cdBusy = false; cdPaint();
+  }
+  if (!bad.length) toast('Budgets changed: ' + good);
+  else toast('Changed ' + good + ' of ' + todo.length + ' — ' + bad[0], good ? 'warn' : 'error', 10000);
 };
 
 /* Поточний бюджет — з тих самих рядків знімка, з яких його бере
