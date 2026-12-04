@@ -98,6 +98,41 @@ await page.evaluate(() => sheetsPick('my:id1'));
 await page.waitForTimeout(200);
 ok('знову відкривається', await page.evaluate(() => stCur && stCur.name === 'Payments' && !document.getElementById('st-wrap').classList.contains('hidden')));
 
+/* об'єднання клітинок */
+const mg = await page.evaluate(async () => {
+  window.ask = async () => true;
+  stCur.rows[10][0] = 'Q4 plan'; stCur.rows[10][1] = 'x';
+  stSel = { r: 10, c: 0, r2: 11, c2: 2 };
+  await stMerge();
+  const td = document.querySelector('#st-wrap td[data-r="10"][data-c="0"]');
+  const out = { span: td.getAttribute('rowspan') + 'x' + td.getAttribute('colspan'), hidden: !document.querySelector('#st-wrap td[data-r="11"][data-c="1"]'),
+                lost: stCur.rows[10][1], val: td.textContent };
+  stSel = { r: 11, c: 1, r2: 11, c2: 1 };
+  out.expand = JSON.stringify(stRange());
+  stSel = { r: 10, c: 0, r2: 10, c2: 0 };
+  document.querySelector('#st-wrap .st-grid-box').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  out.down = stSel.r + ',' + stSel.c;
+  stInsRow(11, 1);
+  out.grow = JSON.stringify(stCur.merges[0]);
+  stDelRows(0, 0);
+  out.shift = JSON.stringify(stCur.merges[0]);
+  stSel = { r: 9, c: 0, r2: 9, c2: 0 };
+  stUnmerge();
+  out.split = stCur.merges.length;
+  document.querySelector('#st-wrap .st-grid-box').dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+  out.undo = stCur.merges.length;
+  return out;
+});
+ok('об\'єднання 2×3', mg.span === '2x3' && mg.hidden && mg.val === 'Q4 plan', mg);
+ok('решта значень очищена', mg.lost === '', mg);
+ok('клік у схованій — виділяє всю об\'єднану', mg.expand === '{"r1":10,"r2":11,"c1":0,"c2":2}', mg);
+ok('стрілка вниз виходить з нижнього краю', mg.down === '12,0', mg);
+ok('вставка рядка всередині — росте', mg.grow === '{"r":10,"c":0,"rs":3,"cs":3}', mg);
+ok('видалення рядка вище — зсувається', mg.shift === '{"r":9,"c":0,"rs":3,"cs":3}', mg);
+ok('Split і Ctrl+Z', mg.split === 0 && mg.undo === 1, mg);
+await page.waitForTimeout(1300);
+ok('об\'єднання зберігаються', await page.evaluate(() => Array.isArray(__db[0].merges) && __db[0].merges.length === 1), await page.evaluate(() => __db[0].merges));
+
 if (process.env.SHOT) await page.locator('#sheets-panel').screenshot({ path: process.env.SHOT });
 ok('без помилок JS', !errs.length, errs);
 await browser.close(); srv.close();

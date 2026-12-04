@@ -231,7 +231,7 @@ window.stCreate = async function (init) {
   }
   const b = init && init.cols ? { cols: init.cols, rows: init.rows || [] } : stBlank(6, 30);
   const { data, error } = await sb.from('crm_sheets').insert({ name, cols: b.cols, rows: b.rows })
-    .select('id,name,cols,rows,shared,created_by,updated_at').single();
+    .select('id,name,cols,rows,merges,shared,created_by,updated_at').single();
   if (error) { toast('Could not create: ' + (/crm_sheets/.test(error.message) ? 'run CRM_SHEETS.sql' : error.message), 'error'); return null; }
   stList.unshift({ id: data.id, name: data.name, shared: data.shared, created_by: data.created_by, updated_at: data.updated_at });
   await stOpen(data.id, data);
@@ -241,12 +241,13 @@ window.stCreate = async function (init) {
 window.stOpen = async function (id, pre) {
   let d = pre;
   if (!d) {
-    const { data, error } = await sb.from('crm_sheets').select('id,name,cols,rows,shared,created_by,updated_at').eq('id', id).single();
+    const { data, error } = await sb.from('crm_sheets').select('id,name,cols,rows,merges,shared,created_by,updated_at').eq('id', id).single();
     if (error) { toast('Could not open the table: ' + error.message, 'error'); return; }
     d = data;
   }
   stCur = { ...d, cols: Array.isArray(d.cols) ? d.cols : [], rows: Array.isArray(d.rows) ? d.rows : [] };
   stCur.rows = stCur.rows.map(r => { const a = Array.isArray(r) ? r.slice() : []; while (a.length < stCur.cols.length) a.push(''); return a; });
+  stCur.merges = Array.isArray(d.merges) ? d.merges.filter(m => m && m.rs >= 1 && m.cs >= 1 && m.rs * m.cs > 1) : [];
   stSel = { r: 0, c: 0, r2: 0, c2: 0 }; stEditing = null; stUndo = []; stRedo = []; stSavedAt = ''; stErr = '';
   stMount();
   stPaint();
@@ -276,7 +277,7 @@ async function stSave() {
     if (now && cur.updated_at && now.updated_at !== cur.updated_at && now.updated_by && now.updated_by !== stMe)
       toast('Someone else changed this table a moment ago — your version replaced theirs.', 'warn', 8000);
     const at = new Date().toISOString();
-    const { error } = await sb.from('crm_sheets').update({ name: cur.name, cols: cur.cols, rows: cur.rows, shared: !!cur.shared,
+    const { error } = await sb.from('crm_sheets').update({ name: cur.name, cols: cur.cols, rows: cur.rows, merges: cur.merges || [], shared: !!cur.shared,
       updated_at: at, updated_by: stMe || null }).eq('id', cur.id);
     if (error) throw error;
     cur.updated_at = at;
@@ -301,15 +302,15 @@ function stStatus() {
 
 /* ─────────── ПРАВКИ (з «назад») ─────────── */
 function stSnap() {
-  stUndo.push(JSON.stringify({ cols: stCur.cols, rows: stCur.rows }));
+  stUndo.push(JSON.stringify({ cols: stCur.cols, rows: stCur.rows, merges: stCur.merges || [] }));
   if (stUndo.length > 80) stUndo.shift();
   stRedo = [];
 }
 function stRestore(from, to) {
   const s = from.pop(); if (!s) return;
-  to.push(JSON.stringify({ cols: stCur.cols, rows: stCur.rows }));
+  to.push(JSON.stringify({ cols: stCur.cols, rows: stCur.rows, merges: stCur.merges || [] }));
   const o = JSON.parse(s);
-  stCur.cols = o.cols; stCur.rows = o.rows;
+  stCur.cols = o.cols; stCur.rows = o.rows; stCur.merges = o.merges || [];
   stClampSel(); stTouch(); stPaint();
 }
 function stClampSel() {
@@ -320,7 +321,77 @@ function stClampSel() {
 }
 function stRange() {
   const s = stSel || { r: 0, c: 0, r2: 0, c2: 0 };
-  return { r1: Math.min(s.r, s.r2), r2: Math.max(s.r, s.r2), c1: Math.min(s.c, s.c2), c2: Math.max(s.c, s.c2) };
+  return stExpand({ r1: Math.min(s.r, s.r2), r2: Math.max(s.r, s.r2), c1: Math.min(s.c, s.c2), c2: Math.max(s.c, s.c2) });
+}
+
+/* ─────────── ОБ'ЄДНАНІ КЛІТИНКИ ───────────
+   «А ще було б круто … об'єднувати». Об'єднання — {r, c, rs, cs}:
+   ліва верхня клітинка і скільки рядків/стовпців вона займає. Значення
+   живе лише в лівій верхній; решта сховані. Виділення, що зачіпає
+   об'єднану, розширюється на неї всю — як в Excel. */
+function stMergeAt(r, c) {
+  return (stCur.merges || []).find(m => r >= m.r && r < m.r + m.rs && c >= m.c && c < m.c + m.cs) || null;
+}
+function stExpand(g) {
+  const ms = (stCur && stCur.merges) || [];
+  if (!ms.length) return g;
+  let ch = true;
+  while (ch) {
+    ch = false;
+    for (const m of ms) {
+      if (m.r > g.r2 || m.r + m.rs - 1 < g.r1 || m.c > g.c2 || m.c + m.cs - 1 < g.c1) continue;
+      const n = { r1: Math.min(g.r1, m.r), r2: Math.max(g.r2, m.r + m.rs - 1), c1: Math.min(g.c1, m.c), c2: Math.max(g.c2, m.c + m.cs - 1) };
+      if (n.r1 !== g.r1 || n.r2 !== g.r2 || n.c1 !== g.c1 || n.c2 !== g.c2) { g = n; ch = true; }
+    }
+  }
+  return g;
+}
+window.stMerge = async function () {
+  const g = stRange();
+  if (g.r1 === g.r2 && g.c1 === g.c2) { toast('Select two or more cells to merge', 'warn'); return; }
+  let lost = 0;
+  for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++)
+    if ((r !== g.r1 || c !== g.c1) && stCur.rows[r][c] !== '' && stCur.rows[r][c] != null && stCur.rows[r][c] !== false) lost++;
+  if (lost && !await ask({ title: 'Merge cells?', ok: 'Merge',
+    body: 'Only the top-left value stays. ' + lost + ' other cell(s) with values will be cleared.' })) return;
+  stSnap();
+  stCur.merges = (stCur.merges || []).filter(m => m.r > g.r2 || m.r + m.rs - 1 < g.r1 || m.c > g.c2 || m.c + m.cs - 1 < g.c1);
+  for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++)
+    if (r !== g.r1 || c !== g.c1) stCur.rows[r][c] = stCur.cols[c].t === 'check' ? false : '';
+  stCur.merges.push({ r: g.r1, c: g.c1, rs: g.r2 - g.r1 + 1, cs: g.c2 - g.c1 + 1 });
+  stSel = { r: g.r1, c: g.c1, r2: g.r1, c2: g.c1 };
+  stTouch(); stPaint();
+};
+window.stUnmerge = function () {
+  const g = stRange();
+  const before = (stCur.merges || []).length;
+  const keep = (stCur.merges || []).filter(m => m.r > g.r2 || m.r + m.rs - 1 < g.r1 || m.c > g.c2 || m.c + m.cs - 1 < g.c1);
+  if (keep.length === before) return;
+  stSnap(); stCur.merges = keep; stTouch(); stPaint();
+};
+function stHasMerge(g) {
+  return (stCur.merges || []).some(m => !(m.r > g.r2 || m.r + m.rs - 1 < g.r1 || m.c > g.c2 || m.c + m.cs - 1 < g.c1));
+}
+window.stMergeToggle = function () { stHasMerge(stRange()) ? stUnmerge() : stMerge(); };
+/* Вставили рядки/стовпці: об'єднання нижче (правіше) їдуть, а те, що
+   перетинає місце вставки, росте. Прибрали — зсуваються й меншають;
+   стало однією клітинкою — зникає. */
+function stShiftMerges(kind, at, by) {
+  const P = kind === 'r' ? ['r', 'rs'] : ['c', 'cs'];
+  stCur.merges = (stCur.merges || []).map(m => {
+    const o = { ...m }, s0 = o[P[0]], n = o[P[1]];
+    if (by > 0) {
+      if (s0 >= at) o[P[0]] = s0 + by;
+      else if (at < s0 + n) o[P[1]] = n + by;
+    } else {
+      const d1 = at + by, d2 = at - 1;                 // видалено [d1..d2]
+      const ov = Math.max(0, Math.min(d2, s0 + n - 1) - Math.max(d1, s0) + 1);
+      o[P[1]] = n - ov;
+      if (s0 > d2) o[P[0]] = s0 + by;
+      else if (s0 >= d1) o[P[0]] = d1;
+    }
+    return o;
+  }).filter(m => m.rs >= 1 && m.cs >= 1 && m.rs * m.cs > 1);
 }
 function stEnsure(r, c) {
   while (stCur.cols.length <= c) stCur.cols.push({ n: '', t: 'text', w: ST_W });
@@ -365,6 +436,9 @@ function stPaint() {
       <button class="st-th-m" data-cm="${i}" title="Column menu">▾</button></div><i class="st-rs" data-rs="${i}"></i></th>`).join('');
   const body = stCur.rows.map((row, r) => `<tr><td class="st-n${r >= r1 && r <= r2 ? ' is-hl' : ''}" data-rn="${r}">${r + 1}</td>`
     + cols.map((col, c) => {
+      const mg = stMergeAt(r, c);
+      if (mg && (mg.r !== r || mg.c !== c)) return '';        // схована під об'єднаною
+      const span = mg ? (mg.rs > 1 ? ` rowspan="${mg.rs}"` : '') + (mg.cs > 1 ? ` colspan="${mg.cs}"` : '') : '';
       const sel = r >= r1 && r <= r2 && c >= c1 && c <= c2;
       const cur = stSel && r === stSel.r && c === stSel.c;
       const raw = row[c];
@@ -373,8 +447,8 @@ function stPaint() {
       else if (col.t === 'check' && !(typeof raw === 'string' && raw[0] === '=')) inner = `<span class="st-chk${raw === true || raw === 'true' ? ' is-on' : ''}"></span>`;
       else inner = stEsc(stShow(stEval(r, c), col.t));
       const cls = (sel ? ' is-sel' : '') + (cur ? ' is-cur' : '') + (stNumeric(col.t) ? ' is-num' : '')
-        + (typeof raw === 'string' && raw[0] === '=' ? ' is-f' : '') + (col.t === 'check' ? ' is-chk' : '');
-      return `<td data-r="${r}" data-c="${c}" class="${cls.trim()}">${inner}</td>`;
+        + (typeof raw === 'string' && raw[0] === '=' ? ' is-f' : '') + (col.t === 'check' ? ' is-chk' : '') + (mg ? ' is-merged' : '');
+      return `<td data-r="${r}" data-c="${c}"${span} class="${cls.trim()}">${inner}</td>`;
     }).join('') + '</tr>').join('');
   const sums = cols.map((col, c) => {
     if (!stNumeric(col.t)) return '<td></td>';
@@ -391,6 +465,7 @@ function stPaint() {
         onkeydown="stFxKey(event)" oninput="stFxLive(this.value)">
       <button class="sh-btn" onclick="stAddRows(10)" title="Add 10 rows at the bottom">+ Rows</button>
       <button class="sh-btn" onclick="stAddCol()" title="Add a column on the right">+ Column</button>
+      <button class="sh-btn" onclick="stMergeToggle()" title="Merge the selected cells into one — or split a merged cell back">Merge / Split</button>
       ${mine ? `<label class="st-share" title="Your team sees and can edit this table"><input type="checkbox" ${stCur.shared ? 'checked' : ''} onchange="stShare(this.checked)"> Share with team</label>` : '<span class="st-share is-ro">Team table</span>'}
       <button class="sh-btn" onclick="stCsv()" title="Download as CSV (opens in Excel / Google Sheets)">Export CSV</button>
       ${mine ? '<button class="sh-btn sh-del" onclick="stDelete()">Delete table</button>' : ''}
@@ -563,13 +638,19 @@ function stKey(e) {
     if (e.shiftKey && !['Tab', 'Enter'].includes(e.key)) {
       stSel = { ...stSel, r2: Math.max(0, Math.min(R, stSel.r2 + dr)), c2: Math.max(0, Math.min(C, stSel.c2 + dc)) };
     } else {
-      const nr = Math.max(0, Math.min(R, r + dr)), nc = Math.max(0, Math.min(C, c + dc));
+      /* З об'єднаної виходимо з її краю, а не з лівої верхньої. */
+      const m0 = stMergeAt(r, c);
+      const br = m0 && dr > 0 ? m0.r + m0.rs - 1 : r, bc = m0 && dc > 0 ? m0.c + m0.cs - 1 : c;
+      let nr = Math.max(0, Math.min(R, br + dr)), nc = Math.max(0, Math.min(C, bc + dc));
+      const m1 = stMergeAt(nr, nc);
+      if (m1) { nr = m1.r; nc = m1.c; }
       stSel = { r: nr, c: nc, r2: nr, c2: nc };
     }
     stSelPaint();
   };
   if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); return e.shiftKey ? stRestore(stRedo, stUndo) : stRestore(stUndo, stRedo); }
   if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); return stRestore(stRedo, stUndo); }
+  if (mod && e.altKey && e.code === 'KeyM') { e.preventDefault(); return stMergeToggle(); }
   if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); stSel = { r: 0, c: 0, r2: R, c2: C }; return stSelPaint(); }
   if (mod) return;                          // Ctrl+C / Ctrl+V — події copy/paste вище
   switch (e.key) {
@@ -639,12 +720,14 @@ window.stAddCol = function (at) {
   stCur.cols.splice(i, 0, { n: '', t: 'text', w: ST_W });
   stCur.rows.forEach(r => r.splice(i, 0, ''));
   stShiftRefs('c', i, 1);
+  stShiftMerges('c', i, 1);
   stTouch(); stPaint();
 };
 function stInsRow(at, n) {
   stSnap();
   for (let k = 0; k < n; k++) stCur.rows.splice(at, 0, Array(stCur.cols.length).fill(''));
   stShiftRefs('r', at, n);
+  stShiftMerges('r', at, n);
   stTouch(); stPaint();
 }
 function stDelRows(r1, r2) {
@@ -652,6 +735,7 @@ function stDelRows(r1, r2) {
   stCur.rows.splice(r1, r2 - r1 + 1);
   if (!stCur.rows.length) stCur.rows.push(Array(stCur.cols.length).fill(''));
   stShiftRefs('r', r2 + 1, -(r2 - r1 + 1));
+  stShiftMerges('r', r2 + 1, -(r2 - r1 + 1));
   stClampSel(); stTouch(); stPaint();
 }
 function stDelCols(c1, c2) {
@@ -660,6 +744,7 @@ function stDelCols(c1, c2) {
   stCur.cols.splice(c1, c2 - c1 + 1);
   stCur.rows.forEach(r => r.splice(c1, c2 - c1 + 1));
   stShiftRefs('c', c2 + 1, -(c2 - c1 + 1));
+  stShiftMerges('c', c2 + 1, -(c2 - c1 + 1));
   stClampSel(); stTouch(); stPaint();
 }
 /* Вставили/прибрали рядок чи стовпець — посилання у формулах їдуть
@@ -700,6 +785,9 @@ function stCellMenu(x, y) {
     { l: 'Insert column left', f: () => stAddCol(c1) },
     { l: 'Insert column right', f: () => stAddCol(c2 + 1) },
     '-',
+    ...(nr * nc > 1 && !(stHasMerge({ r1, r2, c1, c2 }) && (stCur.merges || []).some(m => m.r === r1 && m.c === c1 && m.rs === nr && m.cs === nc))
+      ? [{ l: 'Merge cells', f: stMerge }] : []),
+    ...(stHasMerge({ r1, r2, c1, c2 }) ? [{ l: 'Split merged cells', f: stUnmerge }] : []),
     { l: 'Clear', f: stClear },
     { l: nr > 1 ? 'Delete ' + nr + ' rows' : 'Delete row', bad: true, f: () => stDelRows(r1, r2) },
     { l: nc > 1 ? 'Delete ' + nc + ' columns' : 'Delete column', bad: true, f: () => stDelCols(c1, c2) }]);
@@ -728,6 +816,10 @@ async function stRenameCol(c) {
    посиланнями на інші рядки після сортування дивляться туди ж, куди й
    раніше (за адресою) — як і в Excel. */
 function stSort(c, dir) {
+  if ((stCur.merges || []).some(m => m.rs > 1)) {
+    toast('Split the merged cells that span several rows first — sorting would tear them apart', 'warn', 7000);
+    return;
+  }
   stSnap();
   const t = stCur.cols[c].t;
   const keyed = stCur.rows.map((row, r) => ({ row, v: stEval(r, c) }));

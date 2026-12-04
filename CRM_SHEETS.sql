@@ -32,3 +32,6 @@ create policy crm_sheets_delete on public.crm_sheets for delete to authenticated
   using (created_by = auth.uid());
 create index if not exists crm_sheets_by_user on public.crm_sheets (created_by, updated_at desc);
 create index if not exists crm_sheets_by_team on public.crm_sheets (team_name) where shared;
+
+-- Merged cells: [{r, c, rs, cs}] — top-left cell and how many rows/columns it spans.
+alter table public.crm_sheets add column if not exists merges jsonb not null default '[]'::jsonb;
