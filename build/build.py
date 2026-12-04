@@ -2704,6 +2704,15 @@ rest = sub(rest,
 i = rest.rindex('</body>')
 rest = rest[:i] + '<script>\n' + accjs.strip() + '\n</script>\n\n' + rest[i:]
 
+# Звіти: «#[Назва таблиці]» → чип, що відкриває свою таблицю в Sheets
+rest = sub(rest, """    // 2. Креативи, які є в базі.
+    if (cids.size) raw = raw.replace(""", """    // 1б. Посилання на свої таблиці: #[Назва] (sheetsown.js).
+    if (typeof stRefChip === 'function')
+      raw = raw.replace(/#\\[([^\\]\\n]{1,80})\\]/g, (m, name) => hide(stRefChip(name, escapeHtml)));
+
+    // 2. Креативи, які є в базі.
+    if (cids.size) raw = raw.replace(""", 'звіти: посилання на таблиці')
+rest = sub(rest, '@img1 for photos" class="w-full', '@img1 for photos  #table to link a sheet" class="w-full', 'звіти: підказка про #')
 # Sheets → свої таблиці (sheetsown.js): JSON-таблиці в crm_sheets, редактор у CRM
 i = rest.rindex('</body>')
 rest = rest[:i] + '<script>\n' + read('sheetsown.js').strip() + '\n</script>\n\n' + rest[i:]

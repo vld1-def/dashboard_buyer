@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 04.12 17:18">
+  <meta name="build" content="build 04.12 17:21">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9667,6 +9667,15 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
 .st-menu button:hover{background:var(--surface-3)}
 .st-menu button.is-bad{color:#f87171}
 .st-menu hr{border:0;border-top:1px solid var(--border);margin:4px 2px}
+/* Посилання на свою таблицю у звіті: #[Назва] → чип. */
+.rp-tbl{display:inline-flex;align-items:center;gap:4px;padding:0 7px;margin:0 1px;border-radius:7px;cursor:pointer;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.32);color:#6ee7b7;font-weight:800}
+.rp-tbl:hover{background:rgba(16,185,129,.22);color:#d1fae5}
+.rp-tbl.is-off{cursor:default;background:var(--surface-2);border-color:var(--border);color:var(--text-muted);opacity:.7}
+.st-ac{min-width:240px;max-width:340px}
+.st-ac-h{padding:5px 10px 4px;font-size:9px;font-weight:900;letter-spacing:.1em;text-transform:uppercase;color:var(--text-muted)}
+.st-ac button.is-on{background:var(--surface-3)}
+.st-ac button i{font-style:normal;font-size:9px;font-weight:900;color:#7dd3fc;margin-left:6px}
+.st-ac-e{padding:8px 10px;font-size:11px;color:var(--text-muted)}
   </style>
   <link rel="stylesheet" href="tw.css?v=78b84dcb27">
 </head>
@@ -9927,7 +9936,7 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 04.12 17:18</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 04.12 17:21</div>
     </div>
   </aside>
 
@@ -11448,7 +11457,7 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
     </div>
     <div class="p-6 flex flex-col gap-4 overflow-y-auto custom-scrollbar">
       <div class="flex flex-col gap-2">
-        <textarea id="new-report-input" rows="3" placeholder="Today's notes... Use + success  - problem  ! warning  > plan  @img1 for photos" class="w-full bg-gray-500/5 border border-gray-500/20 rounded-2xl px-4 py-3 outline-none focus:border-blue-500 transition text-sm font-medium text-dynamic normal-case"></textarea>
+        <textarea id="new-report-input" rows="3" placeholder="Today's notes... Use + success  - problem  ! warning  > plan  @img1 for photos  #table to link a sheet" class="w-full bg-gray-500/5 border border-gray-500/20 rounded-2xl px-4 py-3 outline-none focus:border-blue-500 transition text-sm font-medium text-dynamic normal-case"></textarea>
         <!-- Chips для прикріплених фото -->
         <div id="pending-img-chips" class="report-img-chips hidden"></div>
         <div class="flex gap-2">
@@ -16752,6 +16761,10 @@ function parseReportBlocks(text, images, rid) {
         + ' onmousedown="event.stopPropagation()">' + escapeHtml(label) + '</a>');
     });
 
+    // 1б. Посилання на свої таблиці: #[Назва] (sheetsown.js).
+    if (typeof stRefChip === 'function')
+      raw = raw.replace(/#\[([^\]\n]{1,80})\]/g, (m, name) => hide(stRefChip(name, escapeHtml)));
+
     // 2. Creativeи, які є в базі.
     if (cids.size) raw = raw.replace(/(?<![\u0000\w.-])[A-Za-z0-9][\w.-]{3,}(?![\u0000\w.-])/g, tok => {
       if (!cids.has(tok)) return tok;
@@ -21475,8 +21488,8 @@ document.addEventListener('keydown', e => {
             <div class="set-row" data-setting="guide manual instruction pdf методичка інструкція посібник help допомога">
               <span class="set-label">Instruction (PDF)</span>
               <div class="flex gap-2">
-                <a href="docs/manual/Metodychka_CRM.pdf?v=84f2fe2d2d" download="Instrukciya_bayera_CRM.pdf" class="set-btn set-btn-primary">Download</a>
-                <a href="docs/manual/Metodychka_CRM.pdf?v=84f2fe2d2d" target="_blank" rel="noopener" class="set-btn set-btn-ghost">Open</a>
+                <a href="docs/manual/Metodychka_CRM.pdf?v=21cc5319b9" download="Instrukciya_bayera_CRM.pdf" class="set-btn set-btn-primary">Download</a>
+                <a href="docs/manual/Metodychka_CRM.pdf?v=21cc5319b9" target="_blank" rel="noopener" class="set-btn set-btn-ghost">Open</a>
               </div>
             </div>
           </div>
@@ -49500,6 +49513,128 @@ window.stFromRows = async function (name, head, body) {
   const rows = body.map(r => Array.from({ length: nc }, (_, i) => r[i] == null ? '' : String(r[i])));
   return stCreate({ name, cols, rows });
 };
+
+/* ═══════════ ПОСИЛАННЯ НА ТАБЛИЦЮ У ЗВІТАХ ═══════════
+
+   «в звіти щоб можна було залишати типу посилання на таблиці,
+   наприклад прописувати # і вибирати таблицю». Пишеш «#» у звіті —
+   випадає список твоїх і командних таблиць, вибір вставляє «#[Назва]».
+   У готовому звіті це чип, клік відкриває таблицю в Sheets.
+
+   У тексті лежить назва, а не id: звіт правлять руками, і
+   «#[Payments]» там читається, а uuid — ні. Тому перейменована
+   таблиця посилання губить (чип стає блідим «not found»). */
+window.stRefFind = function (name) {
+  const n = String(name || '').trim().toLowerCase();
+  return stList.find(s => String(s.name || '').trim().toLowerCase() === n) || null;
+};
+/* HTML чипа для parseReportBlocks. */
+window.stRefChip = function (name, esc) {
+  const t = stRefFind(name);
+  const e = esc || stEsc;
+  if (!t) return '<span class="rp-tbl is-off" contenteditable="false" title="No table with this name (renamed or not shared with you)">▦ ' + e(name) + '</span>';
+  return '<span class="rp-tbl" contenteditable="false" onmousedown="event.preventDefault();event.stopPropagation()"'
+    + ' onclick="event.stopPropagation();stGo(\'' + t.id + '\')" title="Open the table in Sheets">▦ ' + e(t.name) + '</span>';
+};
+window.stGo = async function (id) {
+  location.hash = '#/sheets';
+  await stLoadList();
+  for (let i = 0; i < 20 && document.getElementById('sheets-panel')?.classList.contains('hidden'); i++) await new Promise(r => setTimeout(r, 50));
+  if (typeof sheetsPick === 'function') sheetsPick('my:' + id);
+};
+
+/* Список таблиць потрібен звітам ще до того, як хтось відкрив Sheets:
+   тягнемо його після входу й перемальовуємо звіти, щоб чипи ожили. */
+(function stRefBoot() {
+  let tries = 0;
+  const go = async () => {
+    tries++;
+    try {
+      const { data } = await sb.auth.getSession();
+      if (!data || !data.session) { if (tries < 30) setTimeout(go, 4000); return; }
+      await stLoadList(true);
+      if (stList.length && typeof renderReports === 'function') { try { renderReports(); } catch (e) {} }
+    } catch (e) { if (tries < 30) setTimeout(go, 4000); }
+  };
+  setTimeout(go, 2500);
+})();
+
+/* ─── підказка після «#» ─── */
+let stAc = null;   // {el, start, items, i}
+function stAcTarget(el) {
+  return el && (el.id === 'new-report-input'
+    || (el.isContentEditable && el.closest && el.closest('#report-list-container')));
+}
+/* Текст перед кареткою — і для textarea, і для contenteditable. */
+function stAcBefore(el) {
+  if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') return el.value.slice(0, el.selectionStart);
+  const s = getSelection(); if (!s.rangeCount) return '';
+  const r = s.getRangeAt(0).cloneRange(); r.selectNodeContents(el); r.setEnd(s.anchorNode, s.anchorOffset);
+  return r.toString();
+}
+function stAcQuery(el) {
+  const before = stAcBefore(el);
+  const m = /(?:^|[\s(])#([^\s#\[\]][^#\[\]\n]{0,40})?$/.exec(before);
+  if (!m) return null;
+  return m[1] || '';
+}
+function stAcClose() { document.getElementById('st-ac')?.remove(); stAc = null; }
+function stAcPaint() {
+  if (!stAc) return;
+  let box = document.getElementById('st-ac');
+  if (!box) { box = document.createElement('div'); box.id = 'st-ac'; box.className = 'st-menu st-ac'; document.body.appendChild(box); }
+  box.innerHTML = '<div class="st-ac-h">Link a table</div>' + (stAc.items.length
+    ? stAc.items.map((t, i) => `<button data-i="${i}" class="${i === stAc.i ? 'is-on' : ''}">▦ ${stEsc(t.name)}${t.created_by && t.created_by !== stMe ? ' <i>team</i>' : ''}</button>`).join('')
+    : '<div class="st-ac-e">No tables' + (stList.length ? ' with this name' : ' yet — create one in Sheets') + '</div>');
+  const z = parseFloat(getComputedStyle(document.body).zoom) || 1;
+  const r = stAc.el.getBoundingClientRect();
+  box.style.left = (r.left * z) / z + 'px';
+  box.style.top = Math.min(r.bottom * z + 4, innerHeight - 240) / z + 'px';
+  box.onmousedown = e => { e.preventDefault(); const b = e.target.closest('button'); if (b) stAcPick(+b.dataset.i); };
+}
+function stAcPick(i) {
+  const t = stAc && stAc.items[i]; if (!t) return stAcClose();
+  const el = stAc.el, q = stAcQuery(el) ?? '';
+  const ins = '#[' + t.name + '] ';
+  if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+    const end = el.selectionStart, start = end - q.length - 1;
+    el.value = el.value.slice(0, start) + ins + el.value.slice(end);
+    const p = start + ins.length; el.setSelectionRange(p, p);
+  } else {
+    const s = getSelection(); const node = s.anchorNode, off = s.anchorOffset;
+    if (node && node.nodeType === 3 && off >= q.length + 1) {
+      const r = document.createRange(); r.setStart(node, off - q.length - 1); r.setEnd(node, off);
+      r.deleteContents(); const tn = document.createTextNode(ins); r.insertNode(tn);
+      s.removeAllRanges(); const after = document.createRange(); after.setStartAfter(tn); after.collapse(true); s.addRange(after);
+    } else document.execCommand('insertText', false, ins.slice(q.length + 1));
+  }
+  stAcClose();
+  el.focus();
+}
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (!stAcTarget(el)) { if (stAc) stAcClose(); return; }
+  const q = stAcQuery(el);
+  if (q === null) return stAcClose();
+  if (!stLoaded) stLoadList().then(() => { if (stAc) { stAc.items = stAcItems(stAc.q); stAcPaint(); } });
+  stAc = { el, q, items: stAcItems(q), i: 0 };
+  stAcPaint();
+}, true);
+function stAcItems(q) {
+  const n = String(q || '').toLowerCase();
+  return stList.filter(t => !n || String(t.name).toLowerCase().includes(n)).slice(0, 8);
+}
+document.addEventListener('keydown', e => {
+  if (!stAc || e.target !== stAc.el) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); e.stopPropagation();
+    const n = stAc.items.length; if (!n) return;
+    stAc.i = (stAc.i + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; stAcPaint();
+  } else if ((e.key === 'Enter' || e.key === 'Tab') && stAc.items.length) {
+    e.preventDefault(); e.stopPropagation(); stAcPick(stAc.i);
+  } else if (e.key === 'Escape') { e.preventDefault(); stAcClose(); }
+}, true);
+document.addEventListener('focusout', e => { if (stAc && e.target === stAc.el) setTimeout(stAcClose, 120); }, true);
 </script>
 
 <!-- ═══════════ ФАЙЛИ ═══════════
