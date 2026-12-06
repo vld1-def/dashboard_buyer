@@ -40,10 +40,12 @@ const seed = () => page.evaluate(() => {
   recSel.clear();
   recPage = 1;
   recSort = { key: 'date', dir: 1 };
-  globalOffersCache = [
+  globalOffersAll = [
     { offer: 'Boostwin', geo: 'UZ' }, { offer: 'Mostbet', geo: 'UZ' },
-    { offer: 'Melbet',   geo: 'KG' }, { offer: '1xBet',   geo: 'PL' }
+    { offer: 'Melbet',   geo: 'KG' }, { offer: '1xBet',   geo: 'PL' },
+    { offer: 'OldPrice', geo: 'KG', active: false }          // вимкнений у налаштуваннях
   ];
+  globalOffersCache = globalOffersAll.filter(o => o.active !== false);
   const row = (id, geo, offer) => ({ id, date: '2026-10-20', account: '111', geo, offer,
     landing: '', site: '', funnel: 'F1', agent: '', spend: 10, installs: 1, regs: 1, deposits: 0 });
   recRows = [row(1, 'KG', 'Boostwin'), row(2, 'UZ', 'Mostbet'),
@@ -81,7 +83,7 @@ ok('гео, на яке виплати немає, зі списку не зни
 /* ─────────── офер: фільтр за гео ─────────── */
 const o1 = await cell(1, 'offer');
 ok('у списку тільки офери свого гео, інших гео в ньому немає',
-  o1.grp.some(g => g.lab === 'KG' && JSON.stringify(g.opts) === JSON.stringify(['Melbet']))
+  o1.grp.some(g => g.lab === 'KG' && JSON.stringify(g.opts) === JSON.stringify(['Melbet', 'OldPrice']))
   && !o1.grp.some(g => g.lab === 'other geos')
   && !o1.all.includes('1xBet') && !o1.all.includes('Mostbet'), o1.grp);
 ok('офер, що вже стоїть у рядку, лишається — своєю групою й зі своїм гео',
@@ -177,5 +179,17 @@ const bulkOff = await page.evaluate(() => {
 ok('у масовому списку оферів видно, за яке гео платить кожен',
   bulkOff.some(o => o[0] === 'Melbet' && o[1] === 'KG')
   && bulkOff.some(o => o[0] === 'Keitaro1' && o[1] === 'no payout'), bulkOff);
+
+/* «хоч вони і вимкнені, всерівно показуй список всіх офферів» — дольоти по старій ціні */
+ok('вимкнений офер є в Records (і в масовому списку)', o1.all.includes('OldPrice') && bulkOff.some(o => o[0] === 'OldPrice'), { all: o1.all, bulkOff });
+const fresh = await page.evaluate(async () => {
+  let n = 0; const real = loadAvailableOffers;
+  loadAvailableOffers = async () => { n++; globalOffersAll = [...globalOffersAll, { offer: 'Brandnew', geo: 'KG', active: false }]; };
+  recInited = true; switchMode('dataset'); switchMode('records');
+  await new Promise(r => setTimeout(r, 50));
+  loadAvailableOffers = real;
+  return { n, has: recListValues('offers', 'offer').includes('Brandnew') };
+});
+ok('відкрив Records — список оферів перечитано без оновлення сторінки', fresh.n === 1 && fresh.has, fresh);
 
 await done(browser, srv, errs);

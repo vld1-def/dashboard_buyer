@@ -1206,7 +1206,11 @@ let dsSavedDaily = false, dsSavedCrea = false, dsNoLanding = false, dsNoSite = f
 let creativesToImport = [];
 let allFunnels = []; 
 let allProviders = [];
-let globalOffersCache = []; // Кеш для офферів із налаштувань
+let globalOffersCache = []; // Кеш для офферів із налаштувань (лише увімкнені — для імпорту)
+/* УСІ офери, разом із вимкненими — для вкладки Records. «хоч вони і вимкнені,
+   всерівно показуй список всіх офферів, тому що якщо є дольот по старій ціні,
+   мені доводиться заходити в налаштування, включати, обновляти сторінку». */
+let globalOffersAll = [];
   
 // Ключові слова для розпізнавання колонок у CSV (UA/RU/EN)
 const keywords = {
@@ -4898,6 +4902,7 @@ async function loadAvailableOffers() {
   if (!error) {
     // вимкнені оффери не пропонуємо у випадайці прев'ю та у вкладці «База»
     const all = data || [];
+    globalOffersAll = all;
     globalOffersCache = all.filter(o => o.active !== false);
     const off = all.length - globalOffersCache.length;
     console.log(`✅ Завантажено офферів для вибору: ${globalOffersCache.length}` + (off ? ` (вимкнено: ${off})` : ''));
@@ -5762,6 +5767,7 @@ function switchMode(m) {
     initExpenses();
   }
   if (m === 'records') {
+    if (recInited) loadAvailableOffers().then(() => { recOffGeoCache.map = null; try { recRender(); } catch (e) {} }).catch(() => {});
     recInit();
   }
 }
@@ -6351,7 +6357,7 @@ function recListValues(kind, colKey) {
   // списку створював би другу назву тієї самої воронки.
   if (kind === 'funnels')      base = Object.keys(mappingDB.funnels || {}).map(apFunnelData);
   else if (kind === 'agents')  base = (window.agenciesList || []);
-  else if (kind === 'offers')  base = (globalOffersCache || []).map(o => o.offer);
+  else if (kind === 'offers')  base = (globalOffersAll || []).map(o => o.offer);   // з вимкненими: дольоти по старій ціні
   const all = [...new Set([...base, ...fromRows].map(v => String(v).trim()).filter(Boolean))];
   return all.sort((a, b) => a.localeCompare(b, 'uk'));
 }
@@ -6515,20 +6521,20 @@ let recOffGeoCache = { table: '', n: -1, pay: -1, map: null };
 function recOfferGeos() {
   const c = recOffGeoCache;
   if (c.map && c.table === recCurrentTable && c.n === recRows.length
-      && c.pay === (globalOffersCache || []).length) return c.map;
+      && c.pay === (globalOffersAll || []).length) return c.map;
   const map = new Map();                 // ОФЕР капсом → { v, geos:Set(гео виплат), pay }
-  const add = (name, geo, pay) => {
+  const add = (name, geo, pay, on) => {
     const v = String(name ?? '').trim();
     if (!v) return;
     const k = v.toUpperCase();
-    if (!map.has(k)) map.set(k, { v, geos: new Set(), pay: false });
+    if (!map.has(k)) map.set(k, { v, geos: new Set(), onGeos: new Set(), pay: false });
     const e = map.get(k);
-    if (pay) { e.pay = true; if (recUp(geo)) e.geos.add(recUp(geo)); }
+    if (pay) { e.pay = true; if (recUp(geo)) { e.geos.add(recUp(geo)); if (on) e.onGeos.add(recUp(geo)); } }
   };
-  (globalOffersCache || []).forEach(o => add(o.offer, o.geo, true));
+  (globalOffersAll || []).forEach(o => add(o.offer, o.geo, true, o.active !== false));
   recRows.forEach(r => add(r.offer, '', false));
   recOffGeoCache = { table: recCurrentTable, n: recRows.length,
-                     pay: (globalOffersCache || []).length, map };
+                     pay: (globalOffersAll || []).length, map };
   return map;
 }
 
@@ -7048,7 +7054,8 @@ async function recAddRow() {
      вибір, і зробити його за людину означало б тихо приписати виручку
      не тому оферу. */
   if (recCurrentTable === 'daily_stats' && base.geo) {
-    const one = [...recOfferGeos().values()].filter(o => o.geos.has(recUp(base.geo)));
+    // Сам підставляємо лише з увімкнених: вимкнений — у списку для дольотів, але не за замовчуванням.
+    const one = [...recOfferGeos().values()].filter(o => o.onGeos.has(recUp(base.geo)));
     if (one.length === 1) { base.offer = one[0].v; applied.push(`Offer: ${one[0].v}`); }
   }
 
