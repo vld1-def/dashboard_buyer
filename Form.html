@@ -249,6 +249,9 @@ select {
 .rec-check:checked::after { content: ''; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px;
   border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 tr.rec-row-sel { background: rgba(59,130,246,.08); }
+tr.rec-dup > td:first-child { box-shadow: inset 3px 0 0 #f43f5e; }
+tr.rec-dup-soft > td:first-child { box-shadow: inset 3px 0 0 #f59e0b; }
+tr.rec-dup-first > td { border-top: 1px solid rgba(245,158,11,.35); }
 
 /* ═══ RECORDS: БІЛЬШИЙ МАСШТАБ ═══
    «вміст а саме records збільшити масштаб, дуже все маленьке, місце під
@@ -757,6 +760,10 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0; position:abs
         </div>
 
         <div class="flex items-center gap-2 ml-auto">
+          <button onclick="recDupToggle()" id="rec-dup-btn" class="hidden bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 px-4 py-2.5 rounded-xl font-black uppercase text-[10px] transition-all"
+            title="Rows that came in twice: same date, account and every other column except the numbers">Duplicates <span id="rec-dup-n"></span></button>
+          <button onclick="recDupClean()" id="rec-dup-clean" class="hidden bg-rose-600/80 hover:bg-rose-500 text-white px-4 py-2.5 rounded-xl font-black uppercase text-[10px] transition-all"
+            title="Delete the extra copies, keeping the newest import of each">Remove extra <span id="rec-dup-x"></span></button>
           <button onclick="recAddRow()" class="bg-emerald-600/80 hover:bg-emerald-500 text-white px-4 py-2.5 rounded-xl font-black uppercase text-[10px] transition-all">+ Record</button>
           <button onclick="recExportCSV()" class="bg-white/5 hover:bg-white/10 text-blue-400 border border-blue-500/20 px-4 py-2.5 rounded-xl font-black uppercase text-[10px] transition-all">Export CSV</button>
           <button onclick="recLoad()" class="bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 px-4 py-2.5 rounded-xl font-black uppercase text-[10px] transition-all">↻ Refresh</button>
@@ -6365,10 +6372,68 @@ function recRenderFilterChips() {
 }
 
 // Рядки після дат + усіх фільтрів, КРІМ вказаної колонки (для підрахунку значень)
+/* ═══ ДУБЛІКАТИ ═══
+   «Дублікати в Records — так, це можна додати». Дубль — рядки з однаковими
+   УСІМА текстовими полями (дата, кабінет, гео, офер, воронка, лендінг…);
+   цифри в ключ не входять. Кнопка Duplicates показує лише їх, групами.
+
+   ПРИБИРАЄМО ЛИШЕ ТОЧНІ КОПІЇ (цифри теж однакові): у живих даних
+   більшість груп мали РІЗНІ цифри — це може бути дольот, внесений
+   окремим рядком, а не дубль, і стерти його мовчки означало б
+   втратити депозити. Такі групи лише підсвічені — вирішуєш ти. */
+let recDupOnly = false;
+function recDupKey(r) {
+  return REC_SCHEMA[recCurrentTable].filter(c => c.type !== 'money' && c.type !== 'int')
+    .map(c => String(r[c.key] ?? '').trim().toLowerCase()).join('\u0001');
+}
+function recDupNums(r) {
+  return REC_SCHEMA[recCurrentTable].filter(c => c.type === 'money' || c.type === 'int')
+    .map(c => String(parseFloat(r[c.key]) || 0)).join('|');
+}
+const recDupExact = g => g.every(x => recDupNums(x) === recDupNums(g[0]));
+function recDupGroups() {
+  const m = new Map();
+  recRows.forEach(r => { const k = recDupKey(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); });
+  const out = new Map();
+  m.forEach((g, k) => { if (g.length > 1) out.set(k, g); });
+  return out;
+}
+function recDupToggle() {
+  recDupOnly = !recDupOnly;
+  if (typeof recPage !== 'undefined') recPage = 1;
+  recRender();
+}
+async function recDupClean() {
+  const groups = [...recDupGroups().values()].filter(recDupExact);
+  const extra = [];
+  groups.forEach(g => {
+    const keep = g.reduce((a, b) => (Number(b.id) > Number(a.id) ? b : a));
+    g.forEach(r => { if (r !== keep) extra.push(r); });
+  });
+  if (!extra.length) return;
+  const spend = extra.reduce((t, r) => t + (parseFloat(r.spend) || 0), 0);
+  if (!confirm(`Delete ${extra.length} extra row(s) in ${groups.length} group(s)?\n\n`
+    + `Only exact copies (numbers equal too). Each group keeps its newest import. `
+    + `The extra copies hold $${spend.toFixed(2)} of spend that is counted twice now.\n\n`
+    + `Groups with different numbers are left alone: check them by hand (late deposits or a re-import).`)) return;
+  const ids = extra.map(r => r.id);
+  for (let i = 0; i < ids.length; i += 200) {
+    const { error } = await sb.from(recCurrentTable).delete().in('id', ids.slice(i, i + 200));
+    if (error) { alert('Delete error: ' + error.message); recLoad(); return; }
+  }
+  const gone = new Set(ids.map(String));
+  recRows = recRows.filter(r => !gone.has(String(r.id)));
+  recDupOnly = false;
+  showStatus('Removed ' + ids.length + ' duplicate row(s)');
+  recRender();
+}
+
 function recRowsAfterFilters(skipCol) {
   const from = document.getElementById('rec-date-from')?.value || '';
   const to   = document.getElementById('rec-date-to')?.value || '';
+  const dups = recDupOnly ? new Set([...recDupGroups().values()].flat()) : null;
   return recRows.filter(r => {
+    if (dups && !dups.has(r)) return false;
     if (from && (r.date || '') < from) return false;
     if (to   && (r.date || '') > to)   return false;
     for (const [col, set] of Object.entries(recFilters)) {
@@ -6392,6 +6457,8 @@ function recFiltered() {
     if (numeric) { av = parseFloat(av) || 0; bv = parseFloat(bv) || 0; return (av - bv) * dir; }
     return String(av || '').localeCompare(String(bv || '')) * dir;
   });
+  // Дублікати — групами поруч, щоб копії стояли одна під одною.
+  if (recDupOnly) rows.sort((a, b) => recDupKey(a).localeCompare(recDupKey(b)) || Number(a.id) - Number(b.id));
   return rows;
 }
 
@@ -6686,7 +6753,24 @@ function recTzBadge(acc) {
 
 function recRender() {
   const cols = REC_SCHEMA[recCurrentTable];
+  const dupG = recDupGroups();
+  const dupRows = new Set([...dupG.values()].flat());
+  const dupExtra = [...dupG.values()].reduce((n, g) => n + g.length - 1, 0);
+  const exactG = [...dupG.values()].filter(recDupExact);
+  const exactExtra = exactG.reduce((n, g) => n + g.length - 1, 0);
+  const exactRows = new Set(exactG.flat());
+  if (!dupExtra) recDupOnly = false;
   const rows = recFiltered();
+  {
+    const b = document.getElementById('rec-dup-btn'), cl = document.getElementById('rec-dup-clean');
+    if (b) {
+      b.classList.toggle('hidden', !dupExtra);
+      b.classList.toggle('ring-2', recDupOnly); b.classList.toggle('ring-amber-400', recDupOnly);
+      document.getElementById('rec-dup-n').textContent = dupExtra ? '(' + dupExtra + ')' : '';
+    }
+    if (cl) { cl.classList.toggle('hidden', !recDupOnly || !exactExtra); document.getElementById('rec-dup-x').textContent = '(' + exactExtra + ')'; }
+  }
+  let dupPrev = '';
   const depsKey = REC_DEPS_KEY[recCurrentTable];
 
   // Заголовок
@@ -6762,7 +6846,12 @@ function recRender() {
                   data-orig="${String(r[c.key] ?? '').replace(/"/g, '&quot;')}">${v}</div></td>`;
       }).join('');
       const sel = recSel.has(String(r.id));
-      return `<tr data-id="${r.id}" class="${sel ? 'rec-row-sel' : ''}">
+      const isDup = dupRows.has(r);
+      const dk = isDup && recDupOnly ? recDupKey(r) : '';
+      const first = dk && dk !== dupPrev; if (dk) dupPrev = dk;
+      const soft = isDup && !exactRows.has(r);
+      return `<tr data-id="${r.id}" class="${sel ? 'rec-row-sel' : ''}${isDup ? ' rec-dup' : ''}${soft ? ' rec-dup-soft' : ''}${first ? ' rec-dup-first' : ''}"${isDup
+        ? ` title="${soft ? 'Same date, account and columns, but different numbers: a late deposit or a re-import? Check and delete by hand' : 'Exact copy: another row is identical, numbers too'}"` : ''}>
         <td class="p-2 text-center"><input type="checkbox" class="rec-check" ${sel ? 'checked' : ''}
           onchange="recToggleRow('${r.id}', this.checked)"></td>${cells}
         <td class="p-1 text-center"><button onclick="recDelete('${r.id}')" class="text-rose-500/60 hover:text-rose-400 font-black px-2 transition" title="Delete">✕</button></td></tr>`;
