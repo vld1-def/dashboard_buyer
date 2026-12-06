@@ -60,13 +60,16 @@ const setup = () => page.evaluate(ktCsv => {
   knownOffers = ['Pin-Up', 'Pinco', 'Boostwin'];
   globalOffersCache = []; datasetToImport = []; creativesToImport = [];
   trafficMode = 'auto'; keitaroMap = { ...KM_DEFAULT };
+  window.__autoTz = []; fmMyTz = () => 2; fmAutoTz = async (a, tz) => { __autoTz.push([a, tz]); };
   parseKeitaro(ktCsv);
   const sk = keitaroAgg.ktSkips || {};
   const plain = b => Object.fromEntries(Object.entries(sk[b] || {}).map(([k, v]) =>
     [k, { rows: v.rows, i: v.installs, r: v.regs, d: v.deps, src: v.src }]));
   return { noTz: plain('noTz'), noAcc: plain('noAcc'), noDay: plain('noDay'),
            total: plain('total'), unlinked: [...keitaroAgg.unlinked],
-           kept: keitaroAgg.byDaily['2026-10-23|111111111111'] || null };
+           kept: keitaroAgg.byDaily['2026-10-23|111111111111'] || null,
+           auto: keitaroAgg.byDaily['2026-10-23|222222222222'] || null, autoTz: __autoTz,
+           tz222: mappingDB.timezones['222222222222'] };
 }, KT);
 
 const kt = await setup();
@@ -75,12 +78,13 @@ const kt = await setup();
 ok('кабінет із таймзоною доїхав цілим',
   kt.kept && kt.kept.installs === 15 && kt.kept.regs === 6 && kt.kept.deps === 1, kt.kept);
 
-ok('кабінет без таймзони потрапив у відкинуті', !!kt.noTz['222222222222'], Object.keys(kt.noTz));
-ok('і разом із ним пораховані його цифри, а не лише назва',
-  kt.noTz['222222222222'].i === 30 && kt.noTz['222222222222'].r === 20
-  && kt.noTz['222222222222'].d === 3, kt.noTz['222222222222']);
+/* «подефолту мій часовий пояс додавай до тих кабів, яких немає, і підтягуй статистику» */
+ok('кабінет без таймзони не відкинуто — дістав твою таймзону', !kt.noTz['222222222222'] && kt.tz222 === 2, kt);
+ok('і його статистика доїхала', kt.auto && kt.auto.installs === 30 && kt.auto.regs === 20 && kt.auto.deps === 3, kt.auto);
+ok('таймзону записано кабінету — лише числовим номерам, не «TJ» і не «0000»',
+  kt.autoTz.length === 1 && kt.autoTz[0][0].join() === '222222222222' && kt.autoTz[0][1] === 2, kt.autoTz);
 ok('видно, з якого джерела прийшли відкинуті рядки',
-  kt.noTz['222222222222'].src.join() === 'Sator Android', kt.noTz['222222222222'].src);
+  kt.noTz['TJ'].src.join() === 'Trident-media.agency', kt.noTz['TJ']);
 
 ok('значення, що не схоже на кабінет, теж пораховане окремо',
   kt.noTz['TJ'] && kt.noTz['TJ'].rows === 1 && kt.noTz['TJ'].i === 7, kt.noTz['TJ']);
@@ -99,7 +103,7 @@ ok('і не рахується як відкинутий акаунт',
 const FB = [
   '"Account ID","Campaign name","Ad name",Platform,Placement,Currency,"Amount spent (USD)","Link clicks",Leads,"Registrations completed","App installs",Purchases,"Reporting starts","Reporting ends"',
   '111111111111,cy638t_8wxg_cr1_VP11003_111111111111_TJ,AD_1,instagram,"Instagram Reels",USD,20.00,10,,1,2,0,2026-10-23,2026-10-23',
-  '222222222222,cy638t_8wxg_cr2_SMW11003_222222222222_TJ,AD_2,instagram,Feed,USD,30.00,12,,0,0,0,2026-10-23,2026-10-23'
+  '444444444444,cy638t_8wxg_cr2_SMW11003_444444444444_TJ,AD_2,instagram,Feed,USD,30.00,12,,0,0,0,2026-10-23,2026-10-23'
 ].join('\r\n');
 
 const prev = await page.evaluate(async fbCsv => {
@@ -125,7 +129,7 @@ ok('його цифри — з Keitaro, а не з FB',
   && byAcc['111111111111'].d === 1, byAcc['111111111111']);
 
 ok('рядок без даних Keitaro себе називає',
-  byAcc['222222222222'] && byAcc['222222222222'].noKt === true, byAcc['222222222222']);
+  byAcc['444444444444'] && byAcc['444444444444'].noKt === true, byAcc['444444444444']);
 ok('і прапорець справді в розмітці, а не лише в даних', prev.badges === 1, prev.badges);
 ok('прапорець один — лише на тому рядку, якого це стосується',
   prev.rows.filter(r => r.noKt).length === 1, prev.rows);
@@ -133,12 +137,12 @@ ok('прапорець один — лише на тому рядку, яког�
 /* Цифри такого рядка лишаються фейсбучними — ми їх не вигадуємо і не
    обнуляємо, просто чесно кажемо, звідки вони. */
 ok('цифри рядка без Keitaro лишились фейсбучними',
-  byAcc['222222222222'].i === 0 && byAcc['222222222222'].r === 0, byAcc['222222222222']);
+  byAcc['444444444444'].i === 0 && byAcc['444444444444'].r === 0, byAcc['444444444444']);
 
 /* ─────────── 3. ЗВІТ НА ЕКРАНІ ─────────── */
 ok('звіт називає, скільки рядків відкинуто', /Skipped — no timezone linked/.test(prev.report), prev.report.slice(0, 200));
 ok('і скільки конверсій поїхало разом із ними',
-  /30 inst \/ 20 regs \/ 3 deps/.test(prev.report), prev.report.slice(0, 400));
+  /7 inst \/ 1 regs \/ 0 deps/.test(prev.report), prev.report.slice(0, 400));
 ok('підказує, що значення не схоже на номер кабінету',
   /Does not look like an account number/.test(prev.report));
 ok('підсумковий рядок вигрузки показано окремо і спокійно',

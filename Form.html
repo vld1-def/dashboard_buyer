@@ -3354,6 +3354,28 @@ function parseKeitaro(content) {
      сказано взагалі. Тому рахуємо все: рядки, інстали, реєстрації,
      депозити і з якого джерела вони прийшли. */
   const ktSkips = { noAcc: {}, noDay: {}, noTz: {}, total: {} };
+
+  /* КАБІНЕТ БЕЗ ТАЙМЗОНИ — ТВОЯ ТАЙМЗОНА ЗА ЗАМОВЧУВАННЯМ.
+     «якщо немає кабінета занесеного … просто подефолту мій часовий пояс
+     додавай до тих кабів, яких немає, і підтягуй статистику». Беремо
+     годинник цього компʼютера, ставимо його кабінету тут же (рядки
+     імпортуються) і записуємо в accounts_mapping — наступного разу
+     питання вже не буде. Лише числові номери: у сабі деяких
+     постачальників замість кабінета лежить гео («TJ») — таке не
+     заводимо. */
+  {
+    const miss = new Set();
+    for (let i = 1; i < lines.length; i++) {
+      const a = (sp(lines[i])[iAcc] || '').trim();
+      if (/^[1-9]\d{2,}$/.test(a) && (mappingDB.timezones || {})[a] == null) miss.add(a);
+    }
+    if (miss.size) {
+      const tz = fmMyTz();
+      if (!mappingDB.timezones) mappingDB.timezones = {};
+      miss.forEach(a => { mappingDB.timezones[a] = tz; });
+      fmAutoTz([...miss], tz);
+    }
+  }
   const add = (obj, key, ins, reg, dep, extra) => {
     if (!obj[key]) obj[key] = { installs: 0, regs: 0, deps: 0, ...(extra || {}) };
     obj[key].installs += ins; obj[key].regs += reg; obj[key].deps += dep;
@@ -4303,6 +4325,33 @@ function fmRun(i) {
   window.fmClose();
   if (a && typeof a.run === 'function') a.run();
 };
+/* Таймзона цього компʼютера цілими годинами (у базі timezone — integer). */
+function fmMyTz() { return Math.round(-new Date().getTimezoneOffset() / 60); }
+/* Записуємо «твою» таймзону кабінетам, у яких її немає: є рядок без TZ —
+   доповнюємо, рядка немає — заводимо. Чужу, вже вписану TZ не чіпаємо. */
+async function fmAutoTz(accs, tz) {
+  const known = new Set(Object.keys(mappingDB.providers || {}));
+  const add = accs.filter(a => !known.has(a)), upd = accs.filter(a => known.has(a));
+  let bad = '';
+  try {
+    if (add.length) {
+      const { error } = await sb.from('accounts_mapping').insert(add.map(a => ({ account_id: a, timezone: tz, team_name: currentTeam })));
+      if (error) bad = error.message;
+    }
+    if (upd.length) {
+      const { error } = await sb.from('accounts_mapping').update({ timezone: tz })
+        .eq('team_name', currentTeam).in('account_id', upd).is('timezone', null);
+      if (error) bad = bad || error.message;
+    }
+  } catch (e) { bad = e.message || String(e); }
+  add.forEach(a => { if (!mappingDB.providers) mappingDB.providers = {}; if (!(a in mappingDB.providers)) mappingDB.providers[a] = null; });
+  const z = 'UTC' + (tz >= 0 ? '+' : '') + tz;
+  const list = accs.slice(0, 8).join(', ') + (accs.length > 8 ? ' …+' + (accs.length - 8) : '');
+  if (bad) fmTell('Timezone not saved', 'Imported with your timezone (' + z + ') for: ' + list
+      + ', but saving it to the cabinets failed: ' + bad + '. Next import will ask again.', [{ label: 'OK', primary: true }]);
+  else showStatus(accs.length + ' cabinet(s) had no timezone — set to yours (' + z + '): ' + list);
+}
+
 function fmTell(title, text, actions) {
   const box = document.getElementById('fm-modal');
   if (!box) { alert(title + '\n\n' + text); return; }
