@@ -35,3 +35,6 @@ create index if not exists crm_sheets_by_team on public.crm_sheets (team_name) w
 
 -- Merged cells: [{r, c, rs, cs}] — top-left cell and how many rows/columns it spans.
 alter table public.crm_sheets add column if not exists merges jsonb not null default '[]'::jsonb;
+
+-- Cell format: {"r:c": {bg: '#hex|rgba', fg: '#hex', w: true}} — fill, text colour, wrap text.
+alter table public.crm_sheets add column if not exists fmt jsonb not null default '{}'::jsonb;

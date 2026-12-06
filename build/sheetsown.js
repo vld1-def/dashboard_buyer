@@ -231,7 +231,7 @@ window.stCreate = async function (init) {
   }
   const b = init && init.cols ? { cols: init.cols, rows: init.rows || [] } : stBlank(6, 30);
   const { data, error } = await sb.from('crm_sheets').insert({ name, cols: b.cols, rows: b.rows })
-    .select('id,name,cols,rows,merges,shared,created_by,updated_at').single();
+    .select('id,name,cols,rows,merges,fmt,shared,created_by,updated_at').single();
   if (error) { toast('Could not create: ' + (/crm_sheets/.test(error.message) ? 'run CRM_SHEETS.sql' : error.message), 'error'); return null; }
   stList.unshift({ id: data.id, name: data.name, shared: data.shared, created_by: data.created_by, updated_at: data.updated_at });
   await stOpen(data.id, data);
@@ -241,13 +241,14 @@ window.stCreate = async function (init) {
 window.stOpen = async function (id, pre) {
   let d = pre;
   if (!d) {
-    const { data, error } = await sb.from('crm_sheets').select('id,name,cols,rows,merges,shared,created_by,updated_at').eq('id', id).single();
+    const { data, error } = await sb.from('crm_sheets').select('id,name,cols,rows,merges,fmt,shared,created_by,updated_at').eq('id', id).single();
     if (error) { toast('Could not open the table: ' + error.message, 'error'); return; }
     d = data;
   }
   stCur = { ...d, cols: Array.isArray(d.cols) ? d.cols : [], rows: Array.isArray(d.rows) ? d.rows : [] };
   stCur.rows = stCur.rows.map(r => { const a = Array.isArray(r) ? r.slice() : []; while (a.length < stCur.cols.length) a.push(''); return a; });
   stCur.merges = Array.isArray(d.merges) ? d.merges.filter(m => m && m.rs >= 1 && m.cs >= 1 && m.rs * m.cs > 1) : [];
+  stCur.fmt = d.fmt && typeof d.fmt === 'object' && !Array.isArray(d.fmt) ? { ...d.fmt } : {};
   stSel = { r: 0, c: 0, r2: 0, c2: 0 }; stEditing = null; stUndo = []; stRedo = []; stSavedAt = ''; stErr = '';
   stMount();
   stPaint();
@@ -277,7 +278,7 @@ async function stSave() {
     if (now && cur.updated_at && now.updated_at !== cur.updated_at && now.updated_by && now.updated_by !== stMe)
       toast('Someone else changed this table a moment ago — your version replaced theirs.', 'warn', 8000);
     const at = new Date().toISOString();
-    const { error } = await sb.from('crm_sheets').update({ name: cur.name, cols: cur.cols, rows: cur.rows, merges: cur.merges || [], shared: !!cur.shared,
+    const { error } = await sb.from('crm_sheets').update({ name: cur.name, cols: cur.cols, rows: cur.rows, merges: cur.merges || [], fmt: cur.fmt || {}, shared: !!cur.shared,
       updated_at: at, updated_by: stMe || null }).eq('id', cur.id);
     if (error) throw error;
     cur.updated_at = at;
@@ -302,15 +303,15 @@ function stStatus() {
 
 /* ─────────── ПРАВКИ (з «назад») ─────────── */
 function stSnap() {
-  stUndo.push(JSON.stringify({ cols: stCur.cols, rows: stCur.rows, merges: stCur.merges || [] }));
+  stUndo.push(JSON.stringify({ cols: stCur.cols, rows: stCur.rows, merges: stCur.merges || [], fmt: stCur.fmt || {} }));
   if (stUndo.length > 80) stUndo.shift();
   stRedo = [];
 }
 function stRestore(from, to) {
   const s = from.pop(); if (!s) return;
-  to.push(JSON.stringify({ cols: stCur.cols, rows: stCur.rows, merges: stCur.merges || [] }));
+  to.push(JSON.stringify({ cols: stCur.cols, rows: stCur.rows, merges: stCur.merges || [], fmt: stCur.fmt || {} }));
   const o = JSON.parse(s);
-  stCur.cols = o.cols; stCur.rows = o.rows; stCur.merges = o.merges || [];
+  stCur.cols = o.cols; stCur.rows = o.rows; stCur.merges = o.merges || []; stCur.fmt = o.fmt || {};
   stClampSel(); stTouch(); stPaint();
 }
 function stClampSel() {
@@ -405,6 +406,78 @@ function stSet(r, c, v) {
   stCur.rows[r][c] = v;
 }
 
+/* ─────────── ФОРМАТ КЛІТИНОК ───────────
+   «перенос рядка + кольори комірок». fmt — {"r:c": {bg, fg, w}}:
+   заливка, колір тексту, перенос. Ключ — адреса, тому вставка/видалення
+   рядків і стовпців зсуває формат слідом (stShiftFmt), а сортування
+   переносить його разом із рядком. */
+const ST_BG = ['rgba(239,68,68,.30)', 'rgba(249,115,22,.30)', 'rgba(234,179,8,.32)', 'rgba(34,197,94,.28)',
+               'rgba(20,184,166,.28)', 'rgba(59,130,246,.30)', 'rgba(139,92,246,.32)', 'rgba(236,72,153,.30)', 'rgba(148,163,184,.28)'];
+const ST_FG = ['#f87171', '#fb923c', '#facc15', '#4ade80', '#2dd4bf', '#60a5fa', '#a78bfa', '#f472b6', '#94a3b8'];
+const stFmt = (r, c) => (stCur.fmt && stCur.fmt[r + ':' + c]) || {};
+function stFmtSet(r, c, patch) {
+  if (!stCur.fmt) stCur.fmt = {};
+  const k = r + ':' + c, o = { ...(stCur.fmt[k] || {}), ...patch };
+  Object.keys(o).forEach(x => { if (o[x] === null || o[x] === false || o[x] === '') delete o[x]; });
+  if (Object.keys(o).length) stCur.fmt[k] = o; else delete stCur.fmt[k];
+}
+function stEachSel(f) {
+  const { r1, r2, c1, c2 } = stRange();
+  for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) {
+    const m = stMergeAt(r, c);
+    if (m && (m.r !== r || m.c !== c)) continue;             // формат об'єднаної живе в лівій верхній
+    f(r, c);
+  }
+}
+function stRangeWrapped() { let all = true; stEachSel((r, c) => { if (!stFmt(r, c).w) all = false; }); return all; }
+function stRangeHasFmt() { let any = false; stEachSel((r, c) => { if (Object.keys(stFmt(r, c)).length) any = true; }); return any; }
+window.stWrapToggle = function () {
+  const on = !stRangeWrapped();
+  stSnap(); stEachSel((r, c) => stFmtSet(r, c, { w: on })); stTouch(); stPaint(); stFocus();
+};
+window.stFmtApply = function (kind, color) {
+  stSnap(); stEachSel((r, c) => stFmtSet(r, c, { [kind]: color || null })); stTouch(); stPaint(); stFocus();
+};
+function stFmtClear() { stSnap(); stEachSel((r, c) => { if (stCur.fmt) delete stCur.fmt[r + ':' + c]; }); stTouch(); stPaint(); stFocus(); }
+window.stPalette = function (kind, btn, x, y) {
+  document.getElementById('st-pal')?.remove();
+  const z = parseFloat(getComputedStyle(document.body).zoom) || 1;
+  if (btn) { const b = btn.getBoundingClientRect(); x = b.left * z; y = b.bottom * z + 4; }
+  const list = kind === 'bg' ? ST_BG : ST_FG;
+  const p = document.createElement('div');
+  p.id = 'st-pal'; p.className = 'st-menu st-pal';
+  p.innerHTML = `<div class="st-pal-t">${kind === 'bg' ? 'Fill' : 'Text colour'}</div><div class="st-pal-g">`
+    + list.map(c => `<button class="st-pal-c" data-c="${c}" title="${c}" style="${kind === 'bg' ? 'background:' + c : 'color:' + c}">${kind === 'bg' ? '' : 'A'}</button>`).join('')
+    + `</div><button class="st-pal-none" data-c="">${kind === 'bg' ? 'No fill' : 'Default colour'}</button>`
+    + `<label class="st-pal-own">Own <input type="color" value="${kind === 'bg' ? '#334155' : '#ffffff'}"></label>`;
+  document.body.appendChild(p);
+  const W = p.offsetWidth * z, H = p.offsetHeight * z;
+  p.style.left = Math.min(x, innerWidth - W - 8) / z + 'px';
+  p.style.top = Math.min(y, innerHeight - H - 8) / z + 'px';
+  p.onclick = e => { const b = e.target.closest('button[data-c]'); if (!b) return; p.remove(); stFmtApply(kind, b.dataset.c); };
+  p.querySelector('input[type=color]').onchange = e => { const v = e.target.value; p.remove();
+    stFmtApply(kind, kind === 'bg' ? v + '55' : v); };                 // своя заливка — напівпрозора, щоб текст читався
+  setTimeout(() => document.addEventListener('mousedown', function off(e) { if (!p.contains(e.target)) { p.remove(); document.removeEventListener('mousedown', off); } }), 0);
+};
+/* Вставили/прибрали рядки чи стовпці — формат їде слідом, як об'єднання. */
+function stShiftFmt(kind, at, by) {
+  const out = {};
+  for (const [k, f] of Object.entries(stCur.fmt || {})) {
+    let [r, c] = k.split(':').map(Number);
+    let v = kind === 'r' ? r : c;
+    if (by > 0) { if (v >= at) v += by; }
+    else { const d1 = at + by; if (v >= d1 && v < at) continue; if (v >= at) v += by; }
+    if (kind === 'r') r = v; else c = v;
+    out[r + ':' + c] = f;
+  }
+  stCur.fmt = out;
+}
+/* Редактор росте разом із текстом — видно всі рядки, набрані через Alt+Enter. */
+function stEdFit(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.max(el.parentElement ? el.parentElement.clientHeight : 26, el.scrollHeight) + 'px';
+}
+
 /* ─────────── МАЛЮВАННЯ ─────────── */
 function stMount() {
   ['sh-frame', 'sh-empty', 'sh-table', 'sh-filebar', 'sh-sum', 'ct-wrap'].forEach(id => document.getElementById(id)?.classList.add('hidden'));
@@ -446,9 +519,11 @@ function stPaint() {
       if (stEditing && stEditing.r === r && stEditing.c === c) inner = '';
       else if (col.t === 'check' && !(typeof raw === 'string' && raw[0] === '=')) inner = `<span class="st-chk${raw === true || raw === 'true' ? ' is-on' : ''}"></span>`;
       else inner = stEsc(stShow(stEval(r, c), col.t));
-      const cls = (sel ? ' is-sel' : '') + (cur ? ' is-cur' : '') + (stNumeric(col.t) ? ' is-num' : '')
+      const fm = stFmt(r, c);
+      const sty = (fm.bg ? 'background-color:' + fm.bg + ';' : '') + (fm.fg ? 'color:' + fm.fg + ';' : '');
+      const cls = (sel ? ' is-sel' : '') + (cur ? ' is-cur' : '') + (stNumeric(col.t) ? ' is-num' : '') + (fm.w ? ' is-wrap' : '')
         + (typeof raw === 'string' && raw[0] === '=' ? ' is-f' : '') + (col.t === 'check' ? ' is-chk' : '') + (mg ? ' is-merged' : '');
-      return `<td data-r="${r}" data-c="${c}"${span} class="${cls.trim()}">${inner}</td>`;
+      return `<td data-r="${r}" data-c="${c}"${span} class="${cls.trim()}"${sty ? ` style="${sty}"` : ''}>${inner}</td>`;
     }).join('') + '</tr>').join('');
   const sums = cols.map((col, c) => {
     if (!stNumeric(col.t)) return '<td></td>';
@@ -466,6 +541,9 @@ function stPaint() {
       <button class="sh-btn" onclick="stAddRows(10)" title="Add 10 rows at the bottom">+ Rows</button>
       <button class="sh-btn" onclick="stAddCol()" title="Add a column on the right">+ Column</button>
       <button class="sh-btn" onclick="stMergeToggle()" title="Merge the selected cells into one — or split a merged cell back">Merge / Split</button>
+      <button class="sh-btn st-fbtn" onclick="stWrapToggle()" title="Wrap text: long text goes onto several lines (Alt+Enter inside a cell — new line)">↵ Wrap</button>
+      <button class="sh-btn st-fbtn" onclick="stPalette('bg', this)" title="Fill colour of the selected cells"><i class="st-sw st-sw-bg"></i>Fill</button>
+      <button class="sh-btn st-fbtn" onclick="stPalette('fg', this)" title="Text colour of the selected cells"><b class="st-sw-fg">A</b>Text</button>
       ${mine ? `<label class="st-share" title="Your team sees and can edit this table"><input type="checkbox" ${stCur.shared ? 'checked' : ''} onchange="stShare(this.checked)"> Share with team</label>` : '<span class="st-share is-ro">Team table</span>'}
       <button class="sh-btn" onclick="stCsv()" title="Download as CSV (opens in Excel / Google Sheets)">Export CSV</button>
       ${mine ? '<button class="sh-btn sh-del" onclick="stDelete()">Delete table</button>' : ''}
@@ -497,7 +575,7 @@ function stFootPaint() {
   el.innerHTML = `<span class="st-ref">${stLetter(c1)}${r1 + 1}${cells > 1 ? ':' + stLetter(c2) + (r2 + 1) : ''}</span>`
     + (k ? `<span>Count <b>${k}</b></span>` : '')
     + (n ? `<span>Sum <b>${stEsc(Math.round(s * 100) / 100)}</b></span><span>Avg <b>${stEsc(Math.round(s / n * 100) / 100)}</b></span>` : '')
-    + `<span class="st-hint">Type to edit · Enter · Tab · arrows · Ctrl+C / Ctrl+V from Excel · right-click for rows and columns · =SUM(B2:B9)</span>`;
+    + `<span class="st-hint">Type to edit · Enter · Tab · arrows · Ctrl+C / Ctrl+V from Excel · Alt+Enter — new line in a cell · right-click for rows and columns · =SUM(B2:B9)</span>`;
 }
 function stFxSync() {
   const fx = document.getElementById('st-fx'); if (!fx || !stCur || !stSel) return;
@@ -526,20 +604,28 @@ function stEditorOpen(r, c, init) {
   const td = w.querySelector(`td[data-r="${r}"][data-c="${c}"]`); if (!td) return;
   td.classList.add('is-edit');
   const raw = (stCur.rows[r] || [])[c];
-  const inp = document.createElement('input');
+  const inp = document.createElement('textarea');
   inp.className = 'st-ed';
+  inp.rows = 1;
   inp.value = init !== undefined ? init : (raw === true ? 'TRUE' : raw === false ? '' : raw == null ? '' : String(raw));
   td.innerHTML = ''; td.appendChild(inp);
   inp.focus();
   const L = inp.value.length; inp.setSelectionRange(L, L);
   inp.onkeydown = e => {
     e.stopPropagation();             // інакше той самий Tab/Enter ще раз піде в таблицю
-    if (e.key === 'Enter') { e.preventDefault(); stCommit(inp.value, e.shiftKey ? -1 : 1, 0); }
+    if (e.key === 'Enter' && (e.altKey || e.ctrlKey || e.metaKey)) {   // Alt+Enter — новий рядок у клітинці, як в Excel
+      e.preventDefault();
+      const a = inp.selectionStart, b = inp.selectionEnd;
+      inp.value = inp.value.slice(0, a) + '\n' + inp.value.slice(b);
+      inp.setSelectionRange(a + 1, a + 1); stEdFit(inp); inp.oninput();
+    }
+    else if (e.key === 'Enter') { e.preventDefault(); stCommit(inp.value, e.shiftKey ? -1 : 1, 0); }
     else if (e.key === 'Tab') { e.preventDefault(); stCommit(inp.value, 0, e.shiftKey ? -1 : 1); }
     else if (e.key === 'Escape') { e.preventDefault(); stEditing = null; stPaint(); stFocus(); }
     else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && init !== undefined) { e.preventDefault(); stCommit(inp.value, e.key === 'ArrowUp' ? -1 : 1, 0); }
   };
-  inp.oninput = () => { const fx = document.getElementById('st-fx'); if (fx) fx.value = inp.value; };
+  inp.oninput = () => { const fx = document.getElementById('st-fx'); if (fx) fx.value = inp.value; stEdFit(inp); };
+  stEdFit(inp);
   inp.onblur = () => { if (stEditing && stEditing.r === r && stEditing.c === c) stCommit(inp.value, 0, 0, true); };
 }
 function stCommit(v, dr, dc, quiet) {
@@ -547,7 +633,11 @@ function stCommit(v, dr, dc, quiet) {
   const { r, c } = stEditing;
   stEditing = null;
   const old = (stCur.rows[r] || [])[c];
-  if (String(old == null ? '' : old) !== String(v)) { stSnap(); stSet(r, c, v); stTouch(); }
+  if (String(old == null ? '' : old) !== String(v)) {
+    stSnap(); stSet(r, c, v);
+    if (typeof v === 'string' && v.includes('\n')) stFmtSet(r, c, { w: true });   // є перенос — показуємо в кілька рядків
+    stTouch();
+  }
   if (dr || dc) {
     const nr = Math.max(0, r + dr), nc = Math.max(0, Math.min(stCur.cols.length - 1, c + dc));
     if (nr >= stCur.rows.length) stEnsure(nr, nc);
@@ -720,14 +810,14 @@ window.stAddCol = function (at) {
   stCur.cols.splice(i, 0, { n: '', t: 'text', w: ST_W });
   stCur.rows.forEach(r => r.splice(i, 0, ''));
   stShiftRefs('c', i, 1);
-  stShiftMerges('c', i, 1);
+  stShiftMerges('c', i, 1); stShiftFmt('c', i, 1);
   stTouch(); stPaint();
 };
 function stInsRow(at, n) {
   stSnap();
   for (let k = 0; k < n; k++) stCur.rows.splice(at, 0, Array(stCur.cols.length).fill(''));
   stShiftRefs('r', at, n);
-  stShiftMerges('r', at, n);
+  stShiftMerges('r', at, n); stShiftFmt('r', at, n);
   stTouch(); stPaint();
 }
 function stDelRows(r1, r2) {
@@ -735,7 +825,7 @@ function stDelRows(r1, r2) {
   stCur.rows.splice(r1, r2 - r1 + 1);
   if (!stCur.rows.length) stCur.rows.push(Array(stCur.cols.length).fill(''));
   stShiftRefs('r', r2 + 1, -(r2 - r1 + 1));
-  stShiftMerges('r', r2 + 1, -(r2 - r1 + 1));
+  stShiftMerges('r', r2 + 1, -(r2 - r1 + 1)); stShiftFmt('r', r2 + 1, -(r2 - r1 + 1));
   stClampSel(); stTouch(); stPaint();
 }
 function stDelCols(c1, c2) {
@@ -744,7 +834,7 @@ function stDelCols(c1, c2) {
   stCur.cols.splice(c1, c2 - c1 + 1);
   stCur.rows.forEach(r => r.splice(c1, c2 - c1 + 1));
   stShiftRefs('c', c2 + 1, -(c2 - c1 + 1));
-  stShiftMerges('c', c2 + 1, -(c2 - c1 + 1));
+  stShiftMerges('c', c2 + 1, -(c2 - c1 + 1)); stShiftFmt('c', c2 + 1, -(c2 - c1 + 1));
   stClampSel(); stTouch(); stPaint();
 }
 /* Вставили/прибрали рядок чи стовпець — посилання у формулах їдуть
@@ -788,6 +878,10 @@ function stCellMenu(x, y) {
     ...(nr * nc > 1 && !(stHasMerge({ r1, r2, c1, c2 }) && (stCur.merges || []).some(m => m.r === r1 && m.c === c1 && m.rs === nr && m.cs === nc))
       ? [{ l: 'Merge cells', f: stMerge }] : []),
     ...(stHasMerge({ r1, r2, c1, c2 }) ? [{ l: 'Split merged cells', f: stUnmerge }] : []),
+    { l: stRangeWrapped() ? 'Unwrap text' : 'Wrap text', f: stWrapToggle },
+    { l: 'Fill colour…', f: () => stPalette('bg', null, x, y) },
+    { l: 'Text colour…', f: () => stPalette('fg', null, x, y) },
+    ...(stRangeHasFmt() ? [{ l: 'Clear formatting', f: stFmtClear }] : []),
     { l: 'Clear', f: stClear },
     { l: nr > 1 ? 'Delete ' + nr + ' rows' : 'Delete row', bad: true, f: () => stDelRows(r1, r2) },
     { l: nc > 1 ? 'Delete ' + nc + ' columns' : 'Delete column', bad: true, f: () => stDelCols(c1, c2) }]);
@@ -822,7 +916,7 @@ function stSort(c, dir) {
   }
   stSnap();
   const t = stCur.cols[c].t;
-  const keyed = stCur.rows.map((row, r) => ({ row, v: stEval(r, c) }));
+  const keyed = stCur.rows.map((row, r) => ({ row, v: stEval(r, c), r }));
   keyed.sort((a, b) => {
     const ea = a.v === '' || a.v == null, eb = b.v === '' || b.v == null;
     if (ea || eb) return ea === eb ? 0 : ea ? 1 : -1;
@@ -830,6 +924,9 @@ function stSort(c, dir) {
     return String(a.v).localeCompare(String(b.v), 'uk', { numeric: true }) * dir;
   });
   stCur.rows = keyed.map(k => k.row);
+  const nf = {}, to = new Map(keyed.map((k, i) => [k.r, i]));
+  for (const [key, f] of Object.entries(stCur.fmt || {})) { const [r0, c0] = key.split(':').map(Number); nf[to.get(r0) + ':' + c0] = f; }
+  stCur.fmt = nf;
   stTouch(); stPaint();
 }
 
