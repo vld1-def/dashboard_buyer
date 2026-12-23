@@ -31,6 +31,12 @@ assert.deepEqual(series('r2d').map(x=>x.value),[25,20,null]);
 assert.deepEqual(series('profit').map(x=>x.value),[-50,100,-40]);
 for(const k of keys){
   assert.match(nodes['kpi-spark-'+k].innerHTML,/<svg/);
+  const svg=nodes['kpi-spark-'+k].innerHTML;
+  assert.ok(svg.includes('id="kpi-area-'+k+'"'));
+  assert.ok(svg.includes('mask="url(#kpi-mask-'+k+')"'));
+  assert.match(svg,/offset="0%" stop-color="currentColor" stop-opacity="0"/);
+  assert.match(svg,/offset="100%" stop-color="currentColor" stop-opacity="1"/);
+  assert.match(svg,/fill="url\(#kpi-area-/);
   assert.doesNotMatch(nodes['kpi-spark-'+k].innerHTML,/NaN|Infinity/);
   assert.match(html,new RegExp('id="kpi-spark-'+k+'"'));
 }
@@ -54,4 +60,4 @@ assert.match(css,/#kpi-row \.kpi-spark \{\s*grid-column:2; grid-row:2\/4/);
 assert.match(css,/margin:7px -15px -13px 0/);
 assert.match(css,/@container \(max-width:150px\)/);
 for (const k of keys) assert.match(html,new RegExp('</div>\\s*<span class="kpi-spark" id="kpi-spark-'+k+'"'));
-console.log('PASS: day grouping, real KPI values, R2D weighted by regs, gross/net expenses, scope changes, single point, empty data, responsive lower-right chart');
+console.log('PASS: day grouping, real KPI values, R2D weighted by regs, gross/net expenses, scope changes, single point, empty data, responsive lower-right chart, gradient fill and edge fade');

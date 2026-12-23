@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 23.12 15:01">
+  <meta name="build" content="build 23.12 15:12">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10013,7 +10013,7 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 23.12 15:01</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 23.12 15:12</div>
     </div>
   </aside>
 
@@ -54912,15 +54912,25 @@ window.aqAsk = async function () {
       segment.push([x(p.day).toFixed(2), y(p.value).toFixed(2)]);
     }
     if (segment.length) paths.push(segment);
+    // Unique paint servers for each KPI; fade the fill up from the baseline
+    // and soften the horizontal edges while keeping the latest point crisp.
+    const areaId = 'kpi-area-' + key, edgeId = 'kpi-edge-' + key, maskId = 'kpi-mask-' + key;
+    const defs = `<defs><linearGradient id="${areaId}" gradientUnits="userSpaceOnUse" x1="0" y1="38" x2="0" y2="3">
+`
+      + '<stop offset="0%" stop-color="currentColor" stop-opacity="0"/><stop offset="55%" stop-color="currentColor" stop-opacity=".35"/><stop offset="100%" stop-color="currentColor" stop-opacity="1"/></linearGradient>'
+      + `<linearGradient id="${edgeId}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="0">
+`
+      + '<stop offset="0%" stop-color="white" stop-opacity=".2"/><stop offset="13%" stop-color="white" stop-opacity="1"/><stop offset="86%" stop-color="white" stop-opacity="1"/><stop offset="100%" stop-color="white" stop-opacity=".5"/></linearGradient>'
+      + `<mask id="${maskId}" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="38"><rect width="100" height="38" fill="url(#${edgeId})"/></mask></defs>`;
     const shapes = paths.map(points => {
       if (points.length === 1) return `<circle cx="${points[0][0]}" cy="${points[0][1]}" r="2.5" fill="currentColor"/>`;
       const coords = points.map(p => p.join(',')).join(' ');
       const first = points[0], last = points[points.length - 1];
-      return `<polygon points="${first[0]},38 ${coords} ${last[0]},38" fill="currentColor" opacity=".14"/>`
+      return `<polygon points="${first[0]},38 ${coords} ${last[0]},38" fill="url(#${areaId})"/>`
         + `<polyline points="${coords}" fill="none" stroke="currentColor" stroke-width="1.65" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>`;
     }).join('');
     const last = values[values.length - 1];
-    el.innerHTML = `<svg viewBox="0 0 100 38" preserveAspectRatio="none" aria-hidden="true">${shapes}`
+    el.innerHTML = `<svg viewBox="0 0 100 38" preserveAspectRatio="none" aria-hidden="true">${defs}<g mask="url(#${maskId})">${shapes}</g>`
       + `<circle cx="${x(last.day).toFixed(2)}" cy="${y(last.value).toFixed(2)}" r="2" fill="currentColor"/></svg>`;
     el.classList.toggle('is-loss', key === 'profit' && values.reduce((sum,p) => sum+p.value,0) < 0);
     el.title = label + ' by day · ' + values[0].day + ' – ' + last.day
