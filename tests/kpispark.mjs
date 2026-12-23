@@ -37,6 +37,8 @@ for(const k of keys){
   assert.match(svg,/offset="0%" stop-color="currentColor" stop-opacity="0"/);
   assert.match(svg,/offset="100%" stop-color="currentColor" stop-opacity="1"/);
   assert.match(svg,/fill="url\(#kpi-area-/);
+  assert.match(svg,/<path d="M[^"]+ C[^"]+"/);
+  assert.doesNotMatch(svg,/<polyline|<polygon/);
   assert.doesNotMatch(nodes['kpi-spark-'+k].innerHTML,/NaN|Infinity/);
   assert.match(html,new RegExp('id="kpi-spark-'+k+'"'));
 }
@@ -51,7 +53,7 @@ ctx.currentMonthFilter='2027-01';
 ctx.kpiSparksSetRows([{date:'2027-01-02',spend:5,regs:1,deposits:1,revenue:15}]);
 assert.deepEqual(series('profit','net').map(x=>x.value),[10]);
 assert.match(nodes['kpi-spark-spend'].innerHTML,/<circle/);
-assert.doesNotMatch(nodes['kpi-spark-spend'].innerHTML,/<polyline/);
+assert.doesNotMatch(nodes['kpi-spark-spend'].innerHTML,/<path/);
 ctx.kpiSparksSetRows([]);
 for(const k of keys)assert.equal(nodes['kpi-spark-'+k].innerHTML,'');
 assert.match(html,/kpiLensApply\(data\) \|\| \[\];\s*if \(typeof kpiSparksSetRows/);
@@ -60,4 +62,14 @@ assert.match(css,/#kpi-row \.kpi-spark \{\s*grid-column:2; grid-row:2\/4/);
 assert.match(css,/margin:7px -15px -13px 0/);
 assert.match(css,/@container \(max-width:150px\)/);
 for (const k of keys) assert.match(html,new RegExp('</div>\\s*<span class="kpi-spark" id="kpi-spark-'+k+'"'));
-console.log('PASS: day grouping, real KPI values, R2D weighted by regs, gross/net expenses, scope changes, single point, empty data, responsive lower-right chart, gradient fill and edge fade');
+const curve = run("sparkCurve([['3','31'],['15','5'],['50','30'],['97','3']])");
+assert.match(curve,/^M3,31 C/);
+const segments = [...curve.matchAll(/C([\d.]+),([\d.]+) ([\d.]+),([\d.]+) ([\d.]+),([\d.]+)/g)];
+const ys=[31,5,30,3];
+assert.equal(segments.length,3);
+segments.forEach((m,i)=>{
+  const lo=Math.min(ys[i],ys[i+1]),hi=Math.max(ys[i],ys[i+1]);
+  assert.equal(Number(m[6]),ys[i+1]);
+  for (const n of [Number(m[2]),Number(m[4])]) assert.ok(n>=lo&&n<=hi);
+});
+console.log('PASS: day grouping, real KPI values, R2D weighted by regs, gross/net expenses, scope changes, single point, empty data, responsive lower-right chart, gradient fill, edge fade, smooth cubic curves without overshoot');
