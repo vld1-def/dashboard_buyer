@@ -1768,9 +1768,131 @@
     return lines.join('\n');
   }
 
+  /* ─────────── KPI sparklines ───────────
+     Use exactly the rows received by renderDashboard, after its payout-model
+     filter. Group by recorded date; never manufacture days or R2D with no regs.
+     Net uses the same revenue, fees, and date-stamped expense rows as its KPI. */
+  const sparkContext = () => JSON.stringify([currentTeam, currentMonthFilter]);
+  let sparkScope = '', sparkDaily = new Map(), sparkExpenseScope = '', sparkExpenses = new Map();
+  const sparkNum = v => Number.isFinite(Number(v)) ? Number(v) : 0;
+  const sparkDay = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '';
+  const sparkDate = d => Date.parse(d + 'T00:00:00Z');
+  const sparkLabels = {spend:'Spend', regs:'Registrations', deposits:'Deposits', r2d:'R2D', profit:'Profit'};
+
+  function sparkGroup(rows) {
+    const days = new Map();
+    for (const r of rows || []) {
+      const day = sparkDay(r.date);
+      if (!day) continue;
+      const d = days.get(day) || {spend:0,regs:0,deposits:0,gross:0,fees:0};
+      const spend = sparkNum(r.spend);
+      d.spend += spend;
+      d.regs += sparkNum(r.regs);
+      d.deposits += sparkNum(r.deposits);
+      d.gross += sparkNum(revenueOf(r)) - spend;
+      const fee = String(r.agent || '').match(/(\d+(?:\.\d+)?)%/);
+      if (fee) d.fees += spend * Number(fee[1]) / 100;
+      days.set(day, d);
+    }
+    return days;
+  }
+
+  function sparkSeries(key, mode) {
+    if (sparkScope !== sparkContext()) return [];
+    const useExpenses = key === 'profit' && mode === 'net' && sparkExpenseScope === sparkScope;
+    const days = new Set(sparkDaily.keys());
+    if (useExpenses) for (const day of sparkExpenses.keys()) days.add(day);
+    return [...days].sort().map(day => {
+      const d = sparkDaily.get(day);
+      let value = null;
+      if (key === 'profit') value = (d?.gross || 0) - (mode === 'net'
+        ? (d?.fees || 0) + (useExpenses ? sparkExpenses.get(day) || 0 : 0) : 0);
+      else if (key === 'r2d') value = d?.regs > 0 ? d.deposits / d.regs * 100 : null;
+      else if (d) value = d[key];
+      return {day,value};
+    });
+  }
+
+  function sparkFormat(key, value) {
+    if (key === 'spend' || key === 'profit') return netMoney(value);
+    if (key === 'r2d') return value.toFixed(1) + '%';
+    return value.toLocaleString('en-US');
+  }
+
+  function sparkPaint(key, mode = 'gross') {
+    const el = document.getElementById('kpi-spark-' + key);
+    if (!el) return;
+    const series = sparkSeries(key, mode);
+    const values = series.filter(p => Number.isFinite(p.value));
+    const label = key === 'profit' ? (mode === 'net' ? 'Net' : 'Gross') + ' profit' : sparkLabels[key];
+    if (!values.length) {
+      el.innerHTML = '';
+      el.title = label + ' · No daily data';
+      el.setAttribute('aria-label', el.title);
+      el.classList.remove('is-loss');
+      return;
+    }
+    const lo = Math.min(...values.map(p => p.value)), hi = Math.max(...values.map(p => p.value));
+    const t0 = sparkDate(series[0].day), t1 = sparkDate(series[series.length - 1].day);
+    const x = day => t0 === t1 ? 50 : 3 + 94 * (sparkDate(day) - t0) / (t1 - t0);
+    const y = value => hi === lo ? 19 : 3 + 28 * (hi - value) / (hi - lo);
+    // Undefined daily R2D is a gap, not an invented zero.
+    const paths = [];
+    let segment = [];
+    for (const p of series) {
+      if (!Number.isFinite(p.value)) {
+        if (segment.length) paths.push(segment);
+        segment = []; continue;
+      }
+      segment.push([x(p.day).toFixed(2), y(p.value).toFixed(2)]);
+    }
+    if (segment.length) paths.push(segment);
+    // Unique paint servers for each KPI; fade the fill up from the baseline
+    // and soften the horizontal edges while keeping the latest point crisp.
+    const areaId = 'kpi-area-' + key, edgeId = 'kpi-edge-' + key, maskId = 'kpi-mask-' + key;
+    const defs = `<defs><linearGradient id="${areaId}" gradientUnits="userSpaceOnUse" x1="0" y1="38" x2="0" y2="3">
+`
+      + '<stop offset="0%" stop-color="currentColor" stop-opacity="0"/><stop offset="55%" stop-color="currentColor" stop-opacity=".35"/><stop offset="100%" stop-color="currentColor" stop-opacity="1"/></linearGradient>'
+      + `<linearGradient id="${edgeId}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="0">
+`
+      + '<stop offset="0%" stop-color="white" stop-opacity=".2"/><stop offset="13%" stop-color="white" stop-opacity="1"/><stop offset="86%" stop-color="white" stop-opacity="1"/><stop offset="100%" stop-color="white" stop-opacity=".5"/></linearGradient>'
+      + `<mask id="${maskId}" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="38"><rect width="100" height="38" fill="url(#${edgeId})"/></mask></defs>`;
+    const shapes = paths.map(points => {
+      if (points.length === 1) return `<circle cx="${points[0][0]}" cy="${points[0][1]}" r="2.5" fill="currentColor"/>`;
+      const coords = points.map(p => p.join(',')).join(' ');
+      const first = points[0], last = points[points.length - 1];
+      return `<polygon points="${first[0]},38 ${coords} ${last[0]},38" fill="url(#${areaId})"/>`
+        + `<polyline points="${coords}" fill="none" stroke="currentColor" stroke-width="1.65" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }).join('');
+    const last = values[values.length - 1];
+    el.innerHTML = `<svg viewBox="0 0 100 38" preserveAspectRatio="none" aria-hidden="true">${defs}<g mask="url(#${maskId})">${shapes}</g>`
+      + `<circle cx="${x(last.day).toFixed(2)}" cy="${y(last.value).toFixed(2)}" r="2" fill="currentColor"/></svg>`;
+    el.classList.toggle('is-loss', key === 'profit' && values.reduce((sum,p) => sum+p.value,0) < 0);
+    el.title = label + ' by day · ' + values[0].day + ' – ' + last.day
+      + ' · Latest: ' + sparkFormat(key,last.value);
+    el.setAttribute('aria-label', el.title);
+  }
+
+  window.kpiSparksSetRows = function (rows) {
+    sparkScope = sparkContext();
+    sparkDaily = sparkGroup(rows);
+    for (const key of ['spend','regs','deposits','r2d']) sparkPaint(key);
+    sparkPaint('profit', netGet());
+  };
+  window.kpiSparksSetExpenses = function (rows) {
+    sparkExpenseScope = sparkContext();
+    sparkExpenses = new Map();
+    for (const r of rows || []) {
+      const day = sparkDay(r.date);
+      if (day) sparkExpenses.set(day, (sparkExpenses.get(day) || 0) + sparkNum(r.amount));
+    }
+    sparkPaint('profit', netGet());
+  };
+
   window.kpiNetPaint = function () {
     const tag = document.getElementById('kpi-net-tag');
     const mode = netGet();
+    sparkPaint('profit', mode);
     if (tag) {
       tag.textContent = NET_LABEL[mode];
       tag.classList.toggle('is-on', mode === 'net');
