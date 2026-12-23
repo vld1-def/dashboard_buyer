@@ -32,6 +32,37 @@ const FL_KINDS = [
 const FL_MAX = 50 * 1024 * 1024;
 
 let flRows = [], flLoaded = false, flBusy = false;
+let flShowHidden = false, flScope = '';
+
+/* Приховування — особиста настройка списку, не дія над файлом у Storage.
+   Ключ окремий для кожного користувача й команди. */
+function flHiddenKey() {
+  return 'fl-hidden:' + JSON.stringify([String(currentTeam || ''), String(window.myUid || '')]);
+}
+function flHiddenIds() {
+  try {
+    const ids = JSON.parse(localStorage.getItem(flHiddenKey()) || '[]');
+    return new Set(Array.isArray(ids) ? ids.map(String) : []);
+  } catch (_) { return new Set(); }
+}
+window.flToggleHidden = function (i) {
+  const r = flRows[i];
+  if (!r) return;
+  const ids = flHiddenIds(), id = String(r.id);
+  if (ids.has(id)) ids.delete(id); else ids.add(id);
+  try { localStorage.setItem(flHiddenKey(), JSON.stringify([...ids])); }
+  catch (_) {
+    if (typeof toast === 'function') toast('Could not save file visibility on this browser.', 'error');
+    return;
+  }
+  flRender();
+};
+window.flToggleHiddenView = function () {
+  flShowHidden = !flShowHidden;
+  const input = document.getElementById('fl-q');
+  if (input) input.value = '';
+  flRender();
+};
 
 const flEsc = (v) => String(v == null ? '' : v)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -74,6 +105,10 @@ window.openFilesModal = async function () {
   document.getElementById('files-modal')?.classList.remove('hidden');
   flDropWire();
   flWhere();
+  const scope = flHiddenKey();
+  if (scope !== flScope) {
+    flRows = []; flLoaded = false; flShowHidden = false; flScope = scope;
+  }
   /* Уже завантажене показуємо одразу, а свіже тягнемо слідом: інакше
      кожне відкриття впиралось би в повний запит до бази. */
   if (flLoaded) { flRender(); flLoad(); return; }
@@ -235,7 +270,10 @@ function flRender() {
      означати те, що обіцяє. Решта — звичайний пошук по тексту картки,
      як було. */
   const exact = /^[#@]/.test(q) ? q.slice(1) : '';
-  const rows = !q ? flRows : flRows.filter(r => exact
+  const hidden = flHiddenIds();
+  const hiddenCount = flRows.filter(r => hidden.has(String(r.id))).length;
+  const rows = !q ? flRows.filter(r => hidden.has(String(r.id)) === flShowHidden)
+    : flRows.filter(r => exact
     ? (q[0] === '#' ? (r.tags || []) : (r.cabs || [])).includes(exact)
     : (r.title + ' ' + (r.note || '') + ' ' + (r.account_id || '') + ' '
        + (r.tags || []).join(' ') + ' ' + (r.cabs || []).join(' '))
@@ -243,20 +281,29 @@ function flRender() {
 
   const cnt = document.getElementById('fl-count');
   if (cnt) cnt.textContent = flRows.length
-    ? (q ? rows.length + ' of ' + flRows.length : flRows.length + ' file(s)') : '';
+    ? (q ? rows.length + ' of ' + flRows.length : rows.length + ' file(s)') : '';
+  const hiddenBtn = document.getElementById('fl-hidden-toggle');
+  if (hiddenBtn) {
+    hiddenBtn.textContent = flShowHidden ? 'Back to files' : 'Hidden (' + hiddenCount + ')';
+    hiddenBtn.setAttribute('aria-pressed', String(flShowHidden));
+    hiddenBtn.hidden = !hiddenCount && !flShowHidden;
+  }
 
   const box = document.getElementById('fl-list');
   if (!box) return;
   if (!rows.length) {
     box.innerHTML = '<p class="fl-empty">' + (q
       ? 'Nothing matches “' + flEsc(q) + '”.'
+      : flShowHidden ? 'No hidden files.'
+      : hiddenCount ? 'No visible files. Search to find hidden files, or open Hidden.'
       : 'Empty. Drop a file anywhere here, or press “+ Upload”.') + '</p>';
     return;
   }
   const kind = (k) => (FL_KINDS.find(x => x.k === k) || FL_KINDS[FL_KINDS.length - 1]).label;
   box.innerHTML = '<div class="fl-tbl">' + rows.map((r) => {
     const i = flRows.indexOf(r);
-    return '<div class="fl-row">'
+    const isHidden = hidden.has(String(r.id));
+    return '<div class="fl-row' + (isHidden ? ' is-hidden-file' : '') + '">'
       + '<span class="fl-kind">' + flEsc(kind(r.kind)) + '</span>'
       + '<button type="button" class="fl-name" onclick="flView(' + i + ')"'
       + ' title="Open here">' + flEsc(r.title) + '</button>'
@@ -268,12 +315,16 @@ function flRender() {
       + (Number(r.price) > 0 ? '<span class="fl-price" title="Paid for the file'
           + (flPer(r) != null ? ' · ' + r.units + ' unit(s)' : '') + '">' + flMoney(r.price)
           + (flPer(r) != null ? ' · ' + flMoney2(flPer(r)) + ' each' : '') + '</span>' : '')
+      + (isHidden ? '<span class="fl-hidden-label">Hidden</span> ' : '')
       + flEsc(r.note || '') + '</span>'
       + '<span class="fl-at">' + flSize(r.size) + '</span>'
       + '<span class="fl-at">' + String(r.at || '').slice(0, 10) + '</span>'
       + '<span class="fl-acts">'
       + '<button type="button" class="fl-mini" onclick="flGet(' + i + ')" title="Download">↓</button>'
       + '<button type="button" class="fl-mini" onclick="flEditOpen(' + i + ')">Edit</button>'
+      + '<button type="button" class="fl-mini" onclick="flToggleHidden(' + i + ')"'
+      + ' title="' + (isHidden ? 'Unhide file' : 'Hide file') + '" aria-label="' + (isHidden ? 'Unhide file' : 'Hide file') + '">'
+      + (isHidden ? 'Unhide' : 'Hide') + '</button>'
       + '<button type="button" class="fl-mini is-bad" onclick="flDrop(' + i + ')">✕</button>'
       + '</span></div>';
   }).join('') + '</div>';

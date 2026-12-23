@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 06.12 21:33">
+  <meta name="build" content="build 23.12 13:17">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -6348,6 +6348,9 @@ input.ui-in[type="range"] { padding: 0; }
   padding: 8px 4px; border-bottom: 1px solid var(--border); font-size: 11.5px;
 }
 .fl-row:hover { background: var(--surface-2); }
+.fl-hidden-label { color: var(--text-muted); font-weight: 800; margin-right: 4px; }
+#fl-hidden-toggle[hidden] { display: none !important; }
+#fl-hidden-toggle[aria-pressed="true"] { border-color: var(--accent); color: var(--text-main); }
 .fl-kind {
   font-size: 9px; font-weight: 900; text-transform: uppercase; letter-spacing: .06em;
   color: var(--text-muted); background: var(--surface-2);
@@ -8494,6 +8497,7 @@ body:has(.hidden #cabinets-section) #mk-dock, body:has(.route-off #cabinets-sect
   text-transform: uppercase; color: var(--text-muted) !important; border-bottom: 1px solid rgba(255,255,255,.08) !important; background: none !important;
 }
 #report-list-container .report-table td {
+  white-space: nowrap;
   padding: 9px 14px !important; color: #ececf0 !important; border-bottom: 1px solid rgba(255,255,255,.05) !important;
 }
 #report-list-container .report-table tbody tr:nth-child(even) td { background: rgba(255,255,255,.022); }
@@ -9196,7 +9200,11 @@ mark.cab-hl { display: inline !important; width: auto !important; height: auto !
 /* Дані — компактно, як були; праворуч до краю блока — порожній
    «стовпчик»-продовження рядків (шапка, смуги, Total). У PNG його немає. */
 #rb-table { width: 100%; }
-#rb-table th, #rb-table td { width: 1px; white-space: nowrap; }
+#rb-table th, #rb-table td { width: 1px; white-space: nowrap !important; }
+/* Дати й групи мають лишатися одним рядком; широка таблиця скролиться. */
+#rb-table th:first-child, #rb-table td:first-child {
+  max-width: none; white-space: nowrap !important; overflow-wrap: normal; word-break: normal;
+}
 #rb-table tr::after { content: ''; display: table-cell; width: auto; background: inherit; border-bottom: 1px solid rgba(255,255,255,.05); }
 #rb-table thead tr::after { background: var(--surface-2); border-bottom: 1px solid var(--border); }
 body[data-route="reports"] #rb-table thead tr::after { position: sticky; top: 0; z-index: 5; }
@@ -9868,7 +9876,7 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
 
       <p class="sb-cap">Overview</p>
       <button class="sb-item is-active" data-nav="" onclick="navGo('')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 4 3 6-7"/></svg>
         <span class="sb-lbl">Dashboard</span>
       </button>
       <button class="sb-item" data-nav="heatmap" onclick="navGo('heatmap')">
@@ -9952,7 +9960,7 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 06.12 21:33</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 23.12 13:17</div>
     </div>
   </aside>
 
@@ -21504,8 +21512,8 @@ document.addEventListener('keydown', e => {
             <div class="set-row" data-setting="guide manual instruction pdf методичка інструкція посібник help допомога">
               <span class="set-label">Instruction (PDF)</span>
               <div class="flex gap-2">
-                <a href="docs/manual/Metodychka_CRM.pdf?v=ac7bd3a36a" download="Instrukciya_bayera_CRM.pdf" class="set-btn set-btn-primary">Download</a>
-                <a href="docs/manual/Metodychka_CRM.pdf?v=ac7bd3a36a" target="_blank" rel="noopener" class="set-btn set-btn-ghost">Open</a>
+                <a href="docs/manual/Metodychka_CRM.pdf?v=a8c5b8646a" download="Instrukciya_bayera_CRM.pdf" class="set-btn set-btn-primary">Download</a>
+                <a href="docs/manual/Metodychka_CRM.pdf?v=a8c5b8646a" target="_blank" rel="noopener" class="set-btn set-btn-ghost">Open</a>
               </div>
             </div>
           </div>
@@ -50010,6 +50018,7 @@ document.addEventListener('focusout', e => { if (stAc && e.target === stAc.el) s
       <div class="mw-acts">
         <span id="fl-count" class="fl-count"></span>
         <input id="fl-q" oninput="flRender()" placeholder="Search…" class="mw-in" style="width:160px">
+        <button type="button" id="fl-hidden-toggle" onclick="flToggleHiddenView()" class="mw-btn" aria-pressed="false" hidden>Hidden (0)</button>
         <button type="button" onclick="flPick()" class="mw-btn is-main">+ Upload</button>
         <input type="file" id="fl-input" multiple onchange="flChose(this.files)">
         <button type="button" onclick="closeFilesModal()" class="mw-x" title="Close">&times;</button>
@@ -50058,6 +50067,37 @@ const FL_KINDS = [
 const FL_MAX = 50 * 1024 * 1024;
 
 let flRows = [], flLoaded = false, flBusy = false;
+let flShowHidden = false, flScope = '';
+
+/* Приховування — особиста настройка списку, не дія над файлом у Storage.
+   Ключ окремий для кожного користувача й команди. */
+function flHiddenKey() {
+  return 'fl-hidden:' + JSON.stringify([String(currentTeam || ''), String(window.myUid || '')]);
+}
+function flHiddenIds() {
+  try {
+    const ids = JSON.parse(localStorage.getItem(flHiddenKey()) || '[]');
+    return new Set(Array.isArray(ids) ? ids.map(String) : []);
+  } catch (_) { return new Set(); }
+}
+window.flToggleHidden = function (i) {
+  const r = flRows[i];
+  if (!r) return;
+  const ids = flHiddenIds(), id = String(r.id);
+  if (ids.has(id)) ids.delete(id); else ids.add(id);
+  try { localStorage.setItem(flHiddenKey(), JSON.stringify([...ids])); }
+  catch (_) {
+    if (typeof toast === 'function') toast('Could not save file visibility on this browser.', 'error');
+    return;
+  }
+  flRender();
+};
+window.flToggleHiddenView = function () {
+  flShowHidden = !flShowHidden;
+  const input = document.getElementById('fl-q');
+  if (input) input.value = '';
+  flRender();
+};
 
 const flEsc = (v) => String(v == null ? '' : v)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -50100,6 +50140,10 @@ window.openFilesModal = async function () {
   document.getElementById('files-modal')?.classList.remove('hidden');
   flDropWire();
   flWhere();
+  const scope = flHiddenKey();
+  if (scope !== flScope) {
+    flRows = []; flLoaded = false; flShowHidden = false; flScope = scope;
+  }
   /* Уже завантажене показуємо одразу, а свіже тягнемо слідом: інакше
      кожне відкриття впиралось би в повний запит до бази. */
   if (flLoaded) { flRender(); flLoad(); return; }
@@ -50261,7 +50305,10 @@ function flRender() {
      означати те, що обіцяє. Решта — звичайний пошук по тексту картки,
      як було. */
   const exact = /^[#@]/.test(q) ? q.slice(1) : '';
-  const rows = !q ? flRows : flRows.filter(r => exact
+  const hidden = flHiddenIds();
+  const hiddenCount = flRows.filter(r => hidden.has(String(r.id))).length;
+  const rows = !q ? flRows.filter(r => hidden.has(String(r.id)) === flShowHidden)
+    : flRows.filter(r => exact
     ? (q[0] === '#' ? (r.tags || []) : (r.cabs || [])).includes(exact)
     : (r.title + ' ' + (r.note || '') + ' ' + (r.account_id || '') + ' '
        + (r.tags || []).join(' ') + ' ' + (r.cabs || []).join(' '))
@@ -50269,20 +50316,29 @@ function flRender() {
 
   const cnt = document.getElementById('fl-count');
   if (cnt) cnt.textContent = flRows.length
-    ? (q ? rows.length + ' of ' + flRows.length : flRows.length + ' file(s)') : '';
+    ? (q ? rows.length + ' of ' + flRows.length : rows.length + ' file(s)') : '';
+  const hiddenBtn = document.getElementById('fl-hidden-toggle');
+  if (hiddenBtn) {
+    hiddenBtn.textContent = flShowHidden ? 'Back to files' : 'Hidden (' + hiddenCount + ')';
+    hiddenBtn.setAttribute('aria-pressed', String(flShowHidden));
+    hiddenBtn.hidden = !hiddenCount && !flShowHidden;
+  }
 
   const box = document.getElementById('fl-list');
   if (!box) return;
   if (!rows.length) {
     box.innerHTML = '<p class="fl-empty">' + (q
       ? 'Nothing matches “' + flEsc(q) + '”.'
+      : flShowHidden ? 'No hidden files.'
+      : hiddenCount ? 'No visible files. Search to find hidden files, or open Hidden.'
       : 'Empty. Drop a file anywhere here, or press “+ Upload”.') + '</p>';
     return;
   }
   const kind = (k) => (FL_KINDS.find(x => x.k === k) || FL_KINDS[FL_KINDS.length - 1]).label;
   box.innerHTML = '<div class="fl-tbl">' + rows.map((r) => {
     const i = flRows.indexOf(r);
-    return '<div class="fl-row">'
+    const isHidden = hidden.has(String(r.id));
+    return '<div class="fl-row' + (isHidden ? ' is-hidden-file' : '') + '">'
       + '<span class="fl-kind">' + flEsc(kind(r.kind)) + '</span>'
       + '<button type="button" class="fl-name" onclick="flView(' + i + ')"'
       + ' title="Open here">' + flEsc(r.title) + '</button>'
@@ -50294,12 +50350,16 @@ function flRender() {
       + (Number(r.price) > 0 ? '<span class="fl-price" title="Paid for the file'
           + (flPer(r) != null ? ' · ' + r.units + ' unit(s)' : '') + '">' + flMoney(r.price)
           + (flPer(r) != null ? ' · ' + flMoney2(flPer(r)) + ' each' : '') + '</span>' : '')
+      + (isHidden ? '<span class="fl-hidden-label">Hidden</span> ' : '')
       + flEsc(r.note || '') + '</span>'
       + '<span class="fl-at">' + flSize(r.size) + '</span>'
       + '<span class="fl-at">' + String(r.at || '').slice(0, 10) + '</span>'
       + '<span class="fl-acts">'
       + '<button type="button" class="fl-mini" onclick="flGet(' + i + ')" title="Download">↓</button>'
       + '<button type="button" class="fl-mini" onclick="flEditOpen(' + i + ')">Edit</button>'
+      + '<button type="button" class="fl-mini" onclick="flToggleHidden(' + i + ')"'
+      + ' title="' + (isHidden ? 'Unhide file' : 'Hide file') + '" aria-label="' + (isHidden ? 'Unhide file' : 'Hide file') + '">'
+      + (isHidden ? 'Unhide' : 'Hide') + '</button>'
       + '<button type="button" class="fl-mini is-bad" onclick="flDrop(' + i + ')">✕</button>'
       + '</span></div>';
   }).join('') + '</div>';
