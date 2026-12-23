@@ -101,7 +101,7 @@ function flWhere() {
 /* Відкривається модалкою, як Accounts, а не маршрутом. Різниця не
    косметична: маршрут міняв сторінку під ногами, і людина, яка зайшла
    подивитись один файл, поверталась не туди, де була. */
-window.openFilesModal = async function () {
+window.openFilesModal = async function (fresh = false) {
   document.getElementById('files-modal')?.classList.remove('hidden');
   flDropWire();
   flWhere();
@@ -111,7 +111,7 @@ window.openFilesModal = async function () {
   }
   /* Уже завантажене показуємо одразу, а свіже тягнемо слідом: інакше
      кожне відкриття впиралось би в повний запит до бази. */
-  if (flLoaded) { flRender(); flLoad(); return; }
+  if (flLoaded && !fresh) { flRender(); flLoad(); return; }
   flLoaded = true;
   await flLoad();
 };
@@ -120,7 +120,7 @@ window.closeFilesModal = function () {
   document.getElementById('files-modal')?.classList.add('hidden');
   /* Перегляд закриваємо разом із вікном: лишена рамка тримає
      з'єднання, а підписана адреса в розмітці живе довше, ніж треба. */
-  flViewClose();
+  flViewClose(); flCancelFileSearch();
 };
 
 /* ═══ ЦІНА ФАЙЛА → ЦІНА ОДНОГО КАБІНЕТА ═══
@@ -151,23 +151,44 @@ function flPer(r) {
   return p > 0 && n > 0 ? p / n : null;
 }
 
+async function flReadRows(team) {
+  const base = 'id,title,path,mime,size,kind,account_id,note,at,tags,cabs';
+  const ask = async cols => {
+    const rows = [];
+    for (let offset = 0; ; offset += 500) {
+      const query = sb.from('file_links').select(cols)
+        .eq('team_name', team).order('at', { ascending: false });
+      // The id tie-breaker keeps pages stable if files share a timestamp.
+      const page = typeof query.range === 'function'
+        ? await query.order('id', { ascending: false }).range(offset, offset + 499)
+        : await query.limit(500);
+      if (page.error) return page;
+      const batch = page.data || [];
+      rows.push(...batch);
+      if (batch.length < 500 || typeof query.range !== 'function') return { data: rows };
+    }
+  };
+  let result = await ask(base + ',price,units,units_fixed');
+  const priceCols = !result.error;
+  if (result.error && /units_fixed/i.test(result.error.message || '')) result = await ask(base + ',price,units');
+  if (result.error && /price|units/i.test(result.error.message || '')) result = await ask(base);
+  if (result.error) throw new Error(result.error.message);
+  return { rows: result.data || [], priceCols };
+}
+
 async function flLoad() {
   const box = document.getElementById('fl-list');
+  const scope = flHiddenKey();
   if (box) box.innerHTML = '<p class="fl-empty">Loading…</p>';
   try {
-    /* Ціна й кількість (FILES_PRICE.sql) — необов'язкові: поки колонок
-       немає, читаємо як раніше, а не лишаємо людину без списку файлів. */
-    const ask = cols => sb.from('file_links').select(cols)
-      .eq('team_name', currentTeam).order('at', { ascending: false }).limit(500);
-    const base = 'id,title,path,mime,size,kind,account_id,note,at,tags,cabs';
-    let { data, error } = await ask(base + ',price,units,units_fixed');
-    flPriceCols = !error;
-    if (error && /units_fixed/i.test(error.message || '')) ({ data, error } = await ask(base + ',price,units'));
-    if (error && /price|units/i.test(error.message || '')) ({ data, error } = await ask(base));
-    if (error) throw new Error(error.message);
-    flRows = data || [];
+    const result = await flReadRows(currentTeam);
+    if (scope !== flHiddenKey()) return;
+    flPriceCols = result.priceCols;
+    flRows = result.rows;
+    flCancelFileSearch();
   } catch (e) {
-    flRows = [];
+    if (scope !== flHiddenKey()) return;
+    flRows = []; flCancelFileSearch();
     if (box) {
       /* Таблиці ще немає — найчастіша причина, і в неї є рецепт.
          Ховати її за «щось пішло не так» означало б відправити людину
@@ -261,24 +282,140 @@ async function flUpload(file, n, total) {
   return true;
 }
 
-/* ── список ── */
+/* ── Search: metadata + the contents of private text files ──
+   No plaintext is written to Supabase, localStorage, logs or a search service.
+   Cache only in memory, scoped to the current team/user, briefly and size-bounded. */
+let flContentScope = '', flContentCache = new Map(), flContentBytes = 0;
+let flContentTimer, flContentEpoch = 0;
+function flClearContentCache() {
+  clearTimeout(flContentTimer);
+  flContentCache.clear(); flContentBytes = 0; flContentEpoch++;
+}
+function flCheckContentScope() {
+  const scope = flHiddenKey();
+  if (scope !== flContentScope) { flClearContentCache(); flContentScope = scope; }
+  return scope;
+}
+function flForgetContent() {
+  flClearContentCache();
+  flCancelFileSearch();
+}
+function flTextSearchable(r) {
+  return flKindOf(r) === 'text' || /\.(tsv|xml|html?|yaml|yml|ini|cfg|conf|sql)$/i.test(r.title || r.path || '')
+    || /^(application\/(json|xml|x-yaml))$/i.test(r.mime || '');
+}
+function flMetaMatch(r, q) {
+  const exact = /^[#@]/.test(q) ? q.slice(1) : '';
+  return exact
+    ? (q[0] === '#' ? (r.tags || []) : (r.cabs || [])).includes(exact)
+    : [r.title, r.note, r.account_id, ...(r.tags || []), ...(r.cabs || [])]
+        .join(' ').toLowerCase().includes(q);
+}
+function flContentMatch(text, q) {
+  const exact = /^[#@]/.test(q) && q.length > 1 ? q.slice(1) : '';
+  if (!exact) return text.toLowerCase().includes(q);
+  const re = q[0] === '#' ? FL_TAG_RE : FL_CAB_RE;
+  // No 60-tag cap here: search every tag in the file.
+  re.lastIndex = 0;
+  let match;
+  while ((match = re.exec(text)) !== null) {
+    if (match[1].toLowerCase() === exact) { re.lastIndex = 0; return true; }
+  }
+  return false;
+}
+async function flSearchText(r, scope) {
+  if (scope !== flCheckContentScope()) throw new Error('Search scope changed');
+  const key = String(r.path) + ':' + String(r.size);
+  if (flContentCache.has(key)) return flContentCache.get(key);
+  const epoch = flContentEpoch;
+  const url = await flSigned(r);
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  // Search the entire file rather than the 400 KB preview.
+  const text = flDecode(await res.arrayBuffer());
+  if (scope !== flHiddenKey() || epoch !== flContentEpoch) return text;
+  const bytes = text.length * 2;
+  const limit = 24 * 1024 * 1024;
+  if (bytes <= limit) {
+    while (flContentBytes + bytes > limit && flContentCache.size) {
+      const oldest = flContentCache.keys().next().value;
+      flContentBytes -= flContentCache.get(oldest).length * 2; flContentCache.delete(oldest);
+    }
+    if (!flContentCache.has(key)) { flContentCache.set(key, text); flContentBytes += bytes; }
+    clearTimeout(flContentTimer);
+    flContentTimer = setTimeout(flClearContentCache, 90000);
+  }
+  return text;
+}
+async function flFindMatches(rows, q, alive = () => true) {
+  const scope = flCheckContentScope();
+  const hits = new Set(rows.filter(r => flMetaMatch(r, q)).map(r => String(r.id)));
+  const contents = new Set(), candidates = rows.filter(r => !hits.has(String(r.id)) && flTextSearchable(r) && r.path);
+  let next = 0, failed = 0;
+  const active = () => alive() && scope === flHiddenKey();
+  async function worker() {
+    while (active() && next < candidates.length) {
+      const r = candidates[next++];
+      try {
+        const text = await flSearchText(r, scope);
+        if (active() && flContentMatch(text, q)) {
+          hits.add(String(r.id)); contents.add(String(r.id));
+        }
+      } catch (_) { if (active()) failed++; }
+    }
+  }
+  await Promise.all(Array.from({length: Math.min(3, candidates.length)}, worker));
+  return { rows: rows.filter(r => hits.has(String(r.id))), contents, failed };
+}
+// Global search uses a freshly authorized list and never opens the Files modal just to search.
+window.flFindFiles = async function (q, alive) {
+  const scope = flCheckContentScope();
+  const { rows } = await flReadRows(currentTeam);
+  if (!alive() || scope !== flHiddenKey()) return { rows: [], contents: new Set(), failed: 0 };
+  return flFindMatches(rows, q, alive);
+};
+window.flOpenFileResult = async function (id) {
+  await openFilesModal(true);
+  const i = flRows.findIndex(r => String(r.id) === String(id));
+  if (i >= 0) {
+    const q = document.getElementById('fl-q');
+    if (q) q.value = '';
+    flShowHidden = flHiddenIds().has(String(id)); flRender();
+    await flView(i);
+  } else if (typeof toast === 'function') toast('File is no longer available.', 'warn');
+};
+
+let flSearchState = null, flSearchTimer;
+function flCancelFileSearch() {
+  clearTimeout(flSearchTimer); flSearchState = null;
+}
+function flScheduleSearch(q) {
+  if (!q) { flCancelFileSearch(); return null; }
+  const scope = flHiddenKey();
+  if (flSearchState?.q === q && flSearchState.rows === flRows && flSearchState.scope === scope)
+    return flSearchState;
+  flCancelFileSearch();
+  const state = flSearchState = { q, rows: flRows, scope, pending: true, matches: null, failed: 0 };
+  const alive = () => flSearchState === state && scope === flHiddenKey();
+  flSearchTimer = setTimeout(async () => {
+    const found = await flFindMatches(state.rows, q, alive);
+    if (!alive()) return;
+    state.pending = false; state.matches = found; state.failed = found.failed;
+    flRender();
+  }, 300);
+  return state;
+}
 
 function flRender() {
   const q = String(document.getElementById('fl-q')?.value || '').trim().toLowerCase();
-  /* #тег і @кабінет шукаємо ТОЧНО, а не підрядком: #kg не має
-     витягувати #kg-old, інакше «покажи файли цього тегу» перестає
-     означати те, що обіцяє. Решта — звичайний пошук по тексту картки,
-     як було. */
-  const exact = /^[#@]/.test(q) ? q.slice(1) : '';
   const hidden = flHiddenIds();
   const hiddenCount = flRows.filter(r => hidden.has(String(r.id))).length;
+  const search = flScheduleSearch(q);
   const rows = !q ? flRows.filter(r => hidden.has(String(r.id)) === flShowHidden)
-    : flRows.filter(r => exact
-    ? (q[0] === '#' ? (r.tags || []) : (r.cabs || [])).includes(exact)
-    : (r.title + ' ' + (r.note || '') + ' ' + (r.account_id || '') + ' '
-       + (r.tags || []).join(' ') + ' ' + (r.cabs || []).join(' '))
-      .toLowerCase().includes(q));
-
+    : search?.matches?.rows || flRows.filter(r => flMetaMatch(r, q));
+  const status = document.getElementById('fl-search-status');
+  if (status) status.textContent = !q ? '' : search.pending ? 'Searching file contents…'
+    : search.failed ? search.failed + ' text file(s) could not be read. Other formats search by name.' : '';
   const cnt = document.getElementById('fl-count');
   if (cnt) cnt.textContent = flRows.length
     ? (q ? rows.length + ' of ' + flRows.length : rows.length + ' file(s)') : '';
@@ -293,7 +430,7 @@ function flRender() {
   if (!box) return;
   if (!rows.length) {
     box.innerHTML = '<p class="fl-empty">' + (q
-      ? 'Nothing matches “' + flEsc(q) + '”.'
+      ? search.pending ? 'Searching file contents…' : 'Nothing matches “' + flEsc(q) + '”.'
       : flShowHidden ? 'No hidden files.'
       : hiddenCount ? 'No visible files. Search to find hidden files, or open Hidden.'
       : 'Empty. Drop a file anywhere here, or press “+ Upload”.') + '</p>';
@@ -316,6 +453,7 @@ function flRender() {
           + (flPer(r) != null ? ' · ' + r.units + ' unit(s)' : '') + '">' + flMoney(r.price)
           + (flPer(r) != null ? ' · ' + flMoney2(flPer(r)) + ' each' : '') + '</span>' : '')
       + (isHidden ? '<span class="fl-hidden-label">Hidden</span> ' : '')
+      + (search?.matches?.contents.has(String(r.id)) ? '<span class="fl-hidden-label">Content match</span> ' : '')
       + flEsc(r.note || '') + '</span>'
       + '<span class="fl-at">' + flSize(r.size) + '</span>'
       + '<span class="fl-at">' + String(r.at || '').slice(0, 10) + '</span>'
@@ -677,7 +815,7 @@ function flKindOf(r) {
   const n = String(r.title || '').toLowerCase();
   if (m.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg|bmp)$/.test(n)) return 'image';
   if (m === 'application/pdf' || /\.pdf$/.test(n)) return 'pdf';
-  if (m.startsWith('text/') || /\.(txt|csv|json|md|log)$/.test(n)) return 'text';
+  if (m.startsWith('text/') || /\.(txt|csv|json|md|log|tsv|xml|html?|yaml|yml|ini|cfg|conf|sql)$/.test(n) || /\.(txt|csv|json|md|log|tsv|xml|html?|yaml|yml|ini|cfg|conf|sql)$/i.test(r.path || '')) return 'text';
   return '';
 }
 
@@ -694,6 +832,10 @@ const FL_TXT_MAX = 400 * 1024;      // більше однаково ніхто 
 function flDecode(buf, out) {
   const say = (e) => { if (out) out.enc = e; };
   const bytes = new Uint8Array(buf);
+  if (bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff))) {
+    const enc = bytes[0] === 0xff ? 'utf-16le' : 'utf-16be';
+    say(enc); return new TextDecoder(enc).decode(bytes);
+  }
   /* BOM — це сам файл каже «я UTF-8». Віримо і прибираємо мітку, бо
      інакше вона лишається першим, невидимим символом тексту. */
   const bom = bytes.length > 2 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF;
@@ -884,6 +1026,7 @@ async function flTxtPut(text) {
       contentType: flTxt.mime || 'text/plain;charset=utf-8'
     });
     if (up.error) throw new Error(up.error.message);
+    flForgetContent();
     step = 'row';
     // Розмір у списку має відповідати файлові, інакше він бреше.
     // Мітки — разом із ним: дописав @кабінет і зберіг, а пошук його не
@@ -1041,6 +1184,7 @@ window.flDrop = async function (i) {
     const { error } = await sb.from('file_links').delete().eq('id', r.id);
     if (error) throw new Error(error.message);
     await sb.storage.from(FL_BUCKET).remove([r.path]);
+    flForgetContent();
   } catch (e) {
     if (typeof toast === 'function')
       toast(flRls(e)
@@ -1178,7 +1322,7 @@ function flApParse(text) {
     .filter(x => x.st.body);
   const delim = flApDelim(pre.map(x => x.st.body.replace('\u0001', '')));
   const rows = pre.map(x => ({ line: x.line, cells: flApCells(x.st, delim),
-                               sent: x.st.sent, tail: x.st.tail, sel: !x.st.sent, st: '' }))
+                               sent: x.st.sent, tail: x.st.tail, source: lines[x.line].replace(FL_AP_MARK, '').trim(), sel: !x.st.sent, st: '' }))
     /* Одне слово без куків — це заголовок або нотатка, а не акаунт. */
     .filter(r => r.cells.length >= 2 || (r.cells[0] && flApKind(r.cells[0]) === 'cookie'));
   const cols = rows.reduce((n, r) => Math.max(n, r.cells.length), 0);
@@ -1196,15 +1340,14 @@ function flApBody(row, map, groupId, title) {
   };
   const login = pick('login'), cookie = pick('cookie');
   if (!login && !cookie) return null;
-  const notes = [];
-  map.forEach((t, c) => { if (t === 'note' && row.cells[c]) notes.push(row.cells[c]); });
-  if (row.tail) notes.push(row.tail);
-  notes.push('CRM: ' + title + ' line ' + (row.line + 1));
+  // Preserve every original field, even unmapped columns; never silently truncate.
+  const source = row.source ?? [...row.cells, row.tail || ''].filter(Boolean).join(' | ');
+  const notes = ['CRM: ' + title + ' line ' + (row.line + 1), source];
   const body = {
     group_id: String(groupId || '0'),
     name: (pick('name') || login || (title + ' #' + (row.line + 1))).slice(0, 100),
     domain_name: 'facebook.com',
-    remark: notes.join(' | ').slice(0, 1500),
+    remark: notes.join(' | '),
     user_proxy_config: flApProxy(pick('proxy')) || { proxy_soft: 'no_proxy' }
   };
   if (login) body.username = login;
@@ -1436,6 +1579,7 @@ function flApHtml() {
   const bar = '<div class="fl-txt-bar fl-ap-bar">'
     + '<button type="button" class="fl-mini" onclick="flApBack()"' + (a.busy ? ' disabled' : '') + '>← Back</button>'
     + state + '<span class="fl-ap-dim">Folder</span>' + grp + send
+    + '<span class="fl-ap-dim" title="All fields, including credentials, will be copied to AdsPower Remark">Full row → Remark</span>'
     + '<span class="fl-ap-dim">' + a.rows.length + ' account(s)' + (sentN ? ', ' + sentN + ' already sent' : '') + '</span></div>';
 
   const help = a.bridge === 'down'
