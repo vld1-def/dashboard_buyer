@@ -1893,6 +1893,7 @@
     ['Bonuses',        'fn:openBonusModal',              'Tool'],
     ['Accounts',       'fn:openAccountsModal',           'Tool'],
     ['Texts',          'fn:openTextsModal',              'Tool'],
+    ['Files',          'fn:openFilesModal',              'Tool'],
     ['Uniqueizer',     'fn:openUniqModal',               'Tool'],
     ['Geo Compare',    'fn:openGeoCompareModal',         'Tool'],
     ['Data Check',     'fn:openDataCheckModal',          'Tool'],
@@ -1936,6 +1937,7 @@
   };
   const cmdAllowed = c => {
     const off = cmdOff();
+    if (c[1] === 'fn:openFilesModal' && !cmdFilesAllowed()) return false;
     if (!off) return true;
     const m = /^fn:(.+)$/.exec(c[1]);
     return !(m && off.has(m[1]));
@@ -1945,14 +1947,21 @@
     : CMDS.filter(c => c[1] !== 'nav:team' || document.body.classList.contains('is-lead'))
     ).filter(cmdAllowed);
 
-  let cmdSel = 0, cmdShown = cmdBase();
+  let cmdSel = 0, cmdShown = cmdBase(), cmdFileTimer, cmdFileRun = 0;
+  function cmdFilesAllowed() {
+    return !cmdLead() && !window.navHiddenFns?.has('openFilesModal')
+      && !window.navHiddenTitles?.has('files')
+      && !!document.querySelector('[onclick="openFilesModal()"]:not(.hidden)');
+  }
+  const cmdEscape = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
 
   function cmdBuild() {
     if (document.getElementById('cmd-overlay')) return;
     const o = document.createElement('div');
     o.id = 'cmd-overlay';
     o.innerHTML = `<div id="cmd-box">
-        <input id="cmd-input" placeholder="Page, geo, account, offer, creative…" autocomplete="off">
+        <input id="cmd-input" placeholder="Page, account, creative, file text…" autocomplete="off">
         <div id="cmd-list"></div>
       </div>`;
     document.body.appendChild(o);
@@ -1990,6 +1999,8 @@
   }
 
   function cmdRender(q) {
+    clearTimeout(cmdFileTimer);
+    const run = ++cmdFileRun;
     const s = (q || '').trim().toLowerCase();
     if (!s) {
       cmdShown = cmdBase();
@@ -2011,13 +2022,41 @@
         .map(x => x[0])
         .slice(0, 40);
     }
+    const files = s && cmdFilesAllowed() && typeof window.flFindFiles === 'function';
+    const normal = cmdShown;
+    cmdPaint(files ? 'Searching file contents…' : '');
+    if (!files) return;
+    const alive = () => run === cmdFileRun && cmdFilesAllowed()
+      && document.getElementById('cmd-overlay')?.classList.contains('open');
+    cmdFileTimer = setTimeout(async () => {
+      try {
+        const found = await window.flFindFiles(s, alive);
+        if (!alive()) return;
+        const hidden = flHiddenIds();
+        const matches = found.rows.map(r => [
+          r.title || 'File', 'file:' + r.id,
+          'File' + (hidden.has(String(r.id)) ? ' · Hidden' : '') +
+          (found.contents.has(String(r.id)) ? ' · Content' : '')
+        ]);
+        // Keep file matches visible even when the regular palette has many hits.
+        cmdShown = normal.slice(0, 12).concat(matches, normal.slice(12));
+        cmdPaint(found.failed ? found.failed + ' text file(s) could not be read' : '');
+      } catch (_) {
+        if (alive()) cmdPaint('Could not search files');
+      }
+    }, 300);
+  }
+
+  function cmdPaint(status = '') {
     cmdSel = 0;
-    document.getElementById('cmd-list').innerHTML = cmdShown.length
+    const list = document.getElementById('cmd-list');
+    list.innerHTML = (cmdShown.length
       ? cmdShown.map((c, i) => `<button class="cmd-row ${i === 0 ? 'is-sel' : ''}" data-i="${i}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-            ${c[0]}<small>${c[2]}</small></button>`).join('')
-      : `<div class="cmd-row" style="cursor:default">Nothing found</div>`;
-    document.querySelectorAll('#cmd-list .cmd-row[data-i]').forEach(b =>
+            <span class="cmd-label">${cmdEscape(c[0])}</span><small>${cmdEscape(c[2])}</small></button>`).join('')
+      : status ? '' : '<div class="cmd-row" style="cursor:default">Nothing found</div>')
+      + (status ? '<p class="cmd-status" role="status">' + cmdEscape(status) + '</p>' : '');
+    list.querySelectorAll('.cmd-row[data-i]').forEach(b =>
       b.addEventListener('click', () => cmdRun(Number(b.dataset.i))));
   }
 
@@ -2048,7 +2087,8 @@
     const at = c[1].indexOf(':');
     const kind = c[1].slice(0, at), arg = c[1].slice(at + 1);
 
-    if (kind === 'nav') navGo(arg);
+    if (kind === 'file') { if (cmdFilesAllowed()) window.flOpenFileResult(arg); }
+    else if (kind === 'nav') navGo(arg);
     else if (kind === 'hub') hubOpen(arg);
     else if (kind === 'geo') cmdAfterNav('', () => {
       if (typeof showGeoDetails === 'function') showGeoDetails(arg);
@@ -2074,7 +2114,13 @@
     const inp = document.getElementById('cmd-input');
     inp.value = ''; setTimeout(() => inp.focus(), 10);
   };
-  window.cmdClose = () => document.getElementById('cmd-overlay')?.classList.remove('open');
+  window.cmdClose = () => {
+    clearTimeout(cmdFileTimer); cmdFileRun++;
+    document.getElementById('cmd-overlay')?.classList.remove('open');
+    const list = document.getElementById('cmd-list');
+    if (list) list.innerHTML = '';
+    cmdShown = [];
+  };
 
   document.addEventListener('keydown', e => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); cmdOpen(); }
