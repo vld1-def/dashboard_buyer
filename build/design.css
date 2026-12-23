@@ -279,6 +279,15 @@ body.sb-compact .sb-search .tb-kbd {
   font-size: 25px; font-weight: 800; letter-spacing: -.03em; margin-top: 7px;
   font-variant-numeric: tabular-nums; line-height: 1.1;
 }
+/* A separate flex cell keeps the trend to the right of the value, not
+   behind the number. On unusually narrow cards it wraps to the right below. */
+.kpi-metric { display:flex; flex-wrap:wrap; align-items:center; gap:3px 8px; min-height:34px; margin-top:7px; }
+.kpi-metric .kpi-value { margin-top:0; white-space:nowrap; }
+.kpi-spark { flex:1 1 64px; min-width:30px; max-width:92px; height:34px;
+  margin-left:auto; display:block; color:var(--accent); overflow:hidden; }
+.kpi-spark svg { display:block; width:100%; height:100%; overflow:hidden; }
+.kpi-spark.is-loss { color:#ef4444; }
+.kpi-spark:empty { visibility:hidden; }
 .kpi-foot { margin-top: 6px; font-size: 10.5px; font-weight: 600; color: var(--text-muted); line-height: 1.5; }
 .kpi-foot b { font-weight: 800; }
 .kpi-card:hover { z-index: 60; }

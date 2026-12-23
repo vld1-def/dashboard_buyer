@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 23.12 13:48">
+  <meta name="build" content="build 23.12 14:50">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1400,6 +1400,15 @@ body.sb-compact .sb-search .tb-kbd {
   font-size: 25px; font-weight: 800; letter-spacing: -.03em; margin-top: 7px;
   font-variant-numeric: tabular-nums; line-height: 1.1;
 }
+/* A separate flex cell keeps the trend to the right of the value, not
+   behind the number. On unusually narrow cards it wraps to the right below. */
+.kpi-metric { display:flex; flex-wrap:wrap; align-items:center; gap:3px 8px; min-height:34px; margin-top:7px; }
+.kpi-metric .kpi-value { margin-top:0; white-space:nowrap; }
+.kpi-spark { flex:1 1 64px; min-width:30px; max-width:92px; height:34px;
+  margin-left:auto; display:block; color:var(--accent); overflow:hidden; }
+.kpi-spark svg { display:block; width:100%; height:100%; overflow:hidden; }
+.kpi-spark.is-loss { color:#ef4444; }
+.kpi-spark:empty { visibility:hidden; }
 .kpi-foot { margin-top: 6px; font-size: 10.5px; font-weight: 600; color: var(--text-muted); line-height: 1.5; }
 .kpi-foot b { font-weight: 800; }
 .kpi-card:hover { z-index: 60; }
@@ -9988,7 +9997,7 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 23.12 13:48</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 23.12 14:50</div>
     </div>
   </aside>
 
@@ -10299,7 +10308,10 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
               <span class="kpi-label">Total Spend</span>
               <span id="kpi-lens-tag" class="kpi-lens">All</span>
             </div>
-            <p id="kpi-spend" class="kpi-value">$0.00</p>
+            <div class="kpi-metric">
+              <p id="kpi-spend" class="kpi-value">$0.00</p>
+              <span class="kpi-spark" id="kpi-spark-spend" role="img" aria-label="No daily data"></span>
+            </div>
             <p class="kpi-foot">
               <span id="kpi-comm" class="text-violet-400">+$0.00 fees</span><br>
               <span id="kpi-expenses-line" class="text-rose-400">-$0.00 (Expenses)</span>
@@ -10320,7 +10332,10 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
               <span class="kpi-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg></span>
               <span class="kpi-label">Total Regs</span>
             </div>
-            <p id="kpi-regs" class="kpi-value">0</p>
+            <div class="kpi-metric">
+              <p id="kpi-regs" class="kpi-value">0</p>
+              <span class="kpi-spark" id="kpi-spark-regs" role="img" aria-label="No daily data"></span>
+            </div>
             <p class="kpi-foot">Registrations this period</p>
           </div>
 
@@ -10330,7 +10345,10 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
               <span class="kpi-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 10v.01M18 14v.01"/></svg></span>
               <span class="kpi-label">Total Deposits</span>
             </div>
-            <p id="kpi-deposits" class="kpi-value">0</p>
+            <div class="kpi-metric">
+              <p id="kpi-deposits" class="kpi-value">0</p>
+              <span class="kpi-spark" id="kpi-spark-deposits" role="img" aria-label="No daily data"></span>
+            </div>
             <p class="kpi-foot">Deposits this period</p>
           </div>
 
@@ -10340,7 +10358,10 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
               <span class="kpi-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg></span>
               <span class="kpi-label">Conversion R2D</span>
             </div>
-            <p id="kpi-r2d" class="kpi-value">0%</p>
+            <div class="kpi-metric">
+              <p id="kpi-r2d" class="kpi-value">0%</p>
+              <span class="kpi-spark" id="kpi-spark-r2d" role="img" aria-label="No daily data"></span>
+            </div>
             <p id="r2d-status" class="kpi-foot">No data</p>
           </div>
 
@@ -10353,7 +10374,10 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
               <span class="kpi-label">Net Profit</span>
               <span id="kpi-net-tag" class="kpi-lens">Gross</span>
             </div>
-            <p><span id="kpi-profit" class="kpi-value text-emerald-400">$0.00</span></p>
+            <div class="kpi-metric">
+              <p><span id="kpi-profit" class="kpi-value text-emerald-400">$0.00</span></p>
+              <span class="kpi-spark" id="kpi-spark-profit" role="img" aria-label="No daily data"></span>
+            </div>
             <p class="kpi-foot">
               <span id="kpi-roi">ROI: 0%</span><br>
               <span id="kpi-profit-total" title="Total revenue">Revenue: $0.00</span>
@@ -12480,6 +12504,7 @@ function monthRange() {
   // Ранній вихід лишається тільки коли даних немає взагалі.
   const _allRows = data;
   if (typeof kpiLensApply === 'function') data = kpiLensApply(data) || [];
+  if (typeof kpiSparksSetRows === 'function') kpiSparksSetRows(data || []);
   if (!_allRows || _allRows.length === 0) {
     console.warn("⚠️ Немає даних для відображення в KPI");
     return;
@@ -19617,6 +19642,7 @@ function updateTotalProfit() {
 const EXP_LABELS_DASH = { accounts:'💳 Accounts', fp:'🏦 Payments', team:'👥 Team', tools:'🛠 Tools', other:'📦 Other' };
 
 async function loadExpenses() {
+  const _expenseTeam = currentTeam, _expenseMonth = currentMonthFilter;
   const start = currentMonthFilter + '-01';
   const lastDay = new Date(currentMonthFilter.slice(0,4), currentMonthFilter.slice(5,7), 0).getDate();
   const end = currentMonthFilter + '-' + String(lastDay).padStart(2,'0');
@@ -19627,6 +19653,8 @@ async function loadExpenses() {
     .gte('date', start)
     .lte('date', end);
 
+  if (_expenseTeam !== currentTeam || _expenseMonth !== currentMonthFilter) return;
+  if (typeof kpiSparksSetExpenses === 'function') kpiSparksSetExpenses(error ? [] : (data || []));
   const el = document.getElementById('kpi-expenses-line');
   const breakdown = document.getElementById('expenses-breakdown');
   if (!el) return;
@@ -54789,9 +54817,121 @@ window.aqAsk = async function () {
     return lines.join('\n');
   }
 
+  /* ─────────── KPI sparklines ───────────
+     Use exactly the rows received by renderDashboard, after its payout-model
+     filter. Group by recorded date; never manufacture days or R2D with no regs.
+     Net uses the same revenue, fees, and date-stamped expense rows as its KPI. */
+  const sparkContext = () => JSON.stringify([currentTeam, currentMonthFilter]);
+  let sparkScope = '', sparkDaily = new Map(), sparkExpenseScope = '', sparkExpenses = new Map();
+  const sparkNum = v => Number.isFinite(Number(v)) ? Number(v) : 0;
+  const sparkDay = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '';
+  const sparkDate = d => Date.parse(d + 'T00:00:00Z');
+  const sparkLabels = {spend:'Spend', regs:'Registrations', deposits:'Deposits', r2d:'R2D', profit:'Profit'};
+
+  function sparkGroup(rows) {
+    const days = new Map();
+    for (const r of rows || []) {
+      const day = sparkDay(r.date);
+      if (!day) continue;
+      const d = days.get(day) || {spend:0,regs:0,deposits:0,gross:0,fees:0};
+      const spend = sparkNum(r.spend);
+      d.spend += spend;
+      d.regs += sparkNum(r.regs);
+      d.deposits += sparkNum(r.deposits);
+      d.gross += sparkNum(revenueOf(r)) - spend;
+      const fee = String(r.agent || '').match(/(\d+(?:\.\d+)?)%/);
+      if (fee) d.fees += spend * Number(fee[1]) / 100;
+      days.set(day, d);
+    }
+    return days;
+  }
+
+  function sparkSeries(key, mode) {
+    if (sparkScope !== sparkContext()) return [];
+    const useExpenses = key === 'profit' && mode === 'net' && sparkExpenseScope === sparkScope;
+    const days = new Set(sparkDaily.keys());
+    if (useExpenses) for (const day of sparkExpenses.keys()) days.add(day);
+    return [...days].sort().map(day => {
+      const d = sparkDaily.get(day);
+      let value = null;
+      if (key === 'profit') value = (d?.gross || 0) - (mode === 'net'
+        ? (d?.fees || 0) + (useExpenses ? sparkExpenses.get(day) || 0 : 0) : 0);
+      else if (key === 'r2d') value = d?.regs > 0 ? d.deposits / d.regs * 100 : null;
+      else if (d) value = d[key];
+      return {day,value};
+    });
+  }
+
+  function sparkFormat(key, value) {
+    if (key === 'spend' || key === 'profit') return netMoney(value);
+    if (key === 'r2d') return value.toFixed(1) + '%';
+    return value.toLocaleString('en-US');
+  }
+
+  function sparkPaint(key, mode = 'gross') {
+    const el = document.getElementById('kpi-spark-' + key);
+    if (!el) return;
+    const series = sparkSeries(key, mode);
+    const values = series.filter(p => Number.isFinite(p.value));
+    const label = key === 'profit' ? (mode === 'net' ? 'Net' : 'Gross') + ' profit' : sparkLabels[key];
+    if (!values.length) {
+      el.innerHTML = '';
+      el.title = label + ' · No daily data';
+      el.setAttribute('aria-label', el.title);
+      el.classList.remove('is-loss');
+      return;
+    }
+    const lo = Math.min(...values.map(p => p.value)), hi = Math.max(...values.map(p => p.value));
+    const t0 = sparkDate(series[0].day), t1 = sparkDate(series[series.length - 1].day);
+    const x = day => t0 === t1 ? 50 : 3 + 94 * (sparkDate(day) - t0) / (t1 - t0);
+    const y = value => hi === lo ? 19 : 3 + 28 * (hi - value) / (hi - lo);
+    // Undefined daily R2D is a gap, not an invented zero.
+    const paths = [];
+    let segment = [];
+    for (const p of series) {
+      if (!Number.isFinite(p.value)) {
+        if (segment.length) paths.push(segment);
+        segment = []; continue;
+      }
+      segment.push([x(p.day).toFixed(2), y(p.value).toFixed(2)]);
+    }
+    if (segment.length) paths.push(segment);
+    const shapes = paths.map(points => {
+      if (points.length === 1) return `<circle cx="${points[0][0]}" cy="${points[0][1]}" r="2.5" fill="currentColor"/>`;
+      const coords = points.map(p => p.join(',')).join(' ');
+      const first = points[0], last = points[points.length - 1];
+      return `<polygon points="${first[0]},35 ${coords} ${last[0]},35" fill="currentColor" opacity=".09"/>`
+        + `<polyline points="${coords}" fill="none" stroke="currentColor" stroke-width="1.65" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }).join('');
+    const last = values[values.length - 1];
+    el.innerHTML = `<svg viewBox="0 0 100 38" preserveAspectRatio="none" aria-hidden="true">${shapes}`
+      + `<circle cx="${x(last.day).toFixed(2)}" cy="${y(last.value).toFixed(2)}" r="2" fill="currentColor"/></svg>`;
+    el.classList.toggle('is-loss', key === 'profit' && values.reduce((sum,p) => sum+p.value,0) < 0);
+    el.title = label + ' by day · ' + values[0].day + ' – ' + last.day
+      + ' · Latest: ' + sparkFormat(key,last.value);
+    el.setAttribute('aria-label', el.title);
+  }
+
+  window.kpiSparksSetRows = function (rows) {
+    sparkScope = sparkContext();
+    sparkDaily = sparkGroup(rows);
+    for (const key of ['spend','regs','deposits','r2d']) sparkPaint(key);
+    sparkPaint('profit', netGet());
+  };
+  window.kpiSparksSetExpenses = function (rows) {
+    sparkExpenseScope = sparkContext();
+    sparkExpenses = new Map();
+    for (const r of rows || []) {
+      const day = sparkDay(r.date);
+      if (day) sparkExpenses.set(day, (sparkExpenses.get(day) || 0) + sparkNum(r.amount));
+    }
+    sparkPaint('profit', netGet());
+  };
+
   window.kpiNetPaint = function () {
     const tag = document.getElementById('kpi-net-tag');
     const mode = netGet();
+    sparkPaint('profit', mode);
     if (tag) {
       tag.textContent = NET_LABEL[mode];
       tag.classList.toggle('is-on', mode === 'net');

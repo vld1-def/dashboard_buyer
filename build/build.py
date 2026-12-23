@@ -775,6 +775,19 @@ rest = sub(rest,
   if (typeof kpiNetPaint === 'function') kpiNetPaint();""",
   'Net Profit: підживлення перемикача')
 
+# KPI daily net trend: the expense query already returns the recorded dates.
+# Reject stale results when the user changes team/month while a request is pending.
+rest = sub(rest,
+  "async function loadExpenses() {",
+  "async function loadExpenses() {\n  const _expenseTeam = currentTeam, _expenseMonth = currentMonthFilter;",
+  'KPI sparklines: захист від старого запиту')
+rest = sub(rest,
+  "  const el = document.getElementById('kpi-expenses-line');",
+  "  if (_expenseTeam !== currentTeam || _expenseMonth !== currentMonthFilter) return;\n"
+  "  if (typeof kpiSparksSetExpenses === 'function') kpiSparksSetExpenses(error ? [] : (data || []));\n"
+  "  const el = document.getElementById('kpi-expenses-line');",
+  'KPI sparklines: витрати по днях')
+
 # Сума витрат теж має долітати до перемикача — вона рахується окремо
 # і пізніше за renderDashboard.
 rest = sub(rest,
@@ -941,6 +954,7 @@ rest = sub(rest,
   // Ранній вихід лишається тільки коли даних немає взагалі.
   const _allRows = data;
   if (typeof kpiLensApply === 'function') data = kpiLensApply(data) || [];
+  if (typeof kpiSparksSetRows === 'function') kpiSparksSetRows(data || []);
   if (!_allRows || _allRows.length === 0) {
     console.warn("⚠️ Немає даних для відображення в KPI");
     return;
