@@ -1851,7 +1851,7 @@
       if (points.length === 1) return `<circle cx="${points[0][0]}" cy="${points[0][1]}" r="2.5" fill="currentColor"/>`;
       const coords = points.map(p => p.join(',')).join(' ');
       const first = points[0], last = points[points.length - 1];
-      return `<polygon points="${first[0]},35 ${coords} ${last[0]},35" fill="currentColor" opacity=".09"/>`
+      return `<polygon points="${first[0]},38 ${coords} ${last[0]},38" fill="currentColor" opacity=".14"/>`
         + `<polyline points="${coords}" fill="none" stroke="currentColor" stroke-width="1.65" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>`;
     }).join('');
     const last = values[values.length - 1];

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 23.12 14:50">
+  <meta name="build" content="build 23.12 15:01">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1400,15 +1400,31 @@ body.sb-compact .sb-search .tb-kbd {
   font-size: 25px; font-weight: 800; letter-spacing: -.03em; margin-top: 7px;
   font-variant-numeric: tabular-nums; line-height: 1.1;
 }
-/* A separate flex cell keeps the trend to the right of the value, not
-   behind the number. On unusually narrow cards it wraps to the right below. */
-.kpi-metric { display:flex; flex-wrap:wrap; align-items:center; gap:3px 8px; min-height:34px; margin-top:7px; }
+/* KPI trends span the lower-right cell to the card's rounded edges.
+   Let the value and footer stay readable in the left column; keep the
+   spend breakdown outside the grid (absolutely positioned as before). */
+#kpi-row > .kpi-card {
+  display:grid; grid-template-columns:minmax(min-content,1.1fr) minmax(0,.9fr);
+  grid-template-rows:auto auto 1fr; align-content:start; min-width:0;
+  column-gap:8px; container-type:inline-size; justify-content:stretch !important;
+}
+#kpi-row .kpi-head { grid-column:1/-1; grid-row:1; }
+#kpi-row .kpi-metric { grid-column:1; grid-row:2; margin-top:7px; min-height:28px; }
 .kpi-metric .kpi-value { margin-top:0; white-space:nowrap; }
-.kpi-spark { flex:1 1 64px; min-width:30px; max-width:92px; height:34px;
-  margin-left:auto; display:block; color:var(--accent); overflow:hidden; }
+#kpi-row .kpi-foot { grid-column:1; grid-row:3; overflow-wrap:anywhere; }
+#kpi-row .kpi-spark {
+  grid-column:2; grid-row:2/4; align-self:stretch; min-width:0; min-height:60px;
+  margin:7px -15px -13px 0; display:block; color:var(--accent);
+  overflow:hidden; border-bottom-right-radius:calc(var(--radius) - 1px);
+}
 .kpi-spark svg { display:block; width:100%; height:100%; overflow:hidden; }
-.kpi-spark.is-loss { color:#ef4444; }
+.kpi-spark.is-loss { color:#ef4444 !important; }
 .kpi-spark:empty { visibility:hidden; }
+@container (max-width:150px) {
+  #kpi-row .kpi-metric { grid-column:1/-1; }
+  #kpi-row .kpi-spark { grid-row:3; min-height:43px; margin-top:2px; }
+  #kpi-row .kpi-foot { min-width:0; }
+}
 .kpi-foot { margin-top: 6px; font-size: 10.5px; font-weight: 600; color: var(--text-muted); line-height: 1.5; }
 .kpi-foot b { font-weight: 800; }
 .kpi-card:hover { z-index: 60; }
@@ -9997,7 +10013,7 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 23.12 14:50</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 23.12 15:01</div>
     </div>
   </aside>
 
@@ -10310,8 +10326,8 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
             </div>
             <div class="kpi-metric">
               <p id="kpi-spend" class="kpi-value">$0.00</p>
-              <span class="kpi-spark" id="kpi-spark-spend" role="img" aria-label="No daily data"></span>
             </div>
+            <span class="kpi-spark" id="kpi-spark-spend" role="img" aria-label="No daily data"></span>
             <p class="kpi-foot">
               <span id="kpi-comm" class="text-violet-400">+$0.00 fees</span><br>
               <span id="kpi-expenses-line" class="text-rose-400">-$0.00 (Expenses)</span>
@@ -10334,8 +10350,8 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
             </div>
             <div class="kpi-metric">
               <p id="kpi-regs" class="kpi-value">0</p>
-              <span class="kpi-spark" id="kpi-spark-regs" role="img" aria-label="No daily data"></span>
             </div>
+            <span class="kpi-spark" id="kpi-spark-regs" role="img" aria-label="No daily data"></span>
             <p class="kpi-foot">Registrations this period</p>
           </div>
 
@@ -10347,8 +10363,8 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
             </div>
             <div class="kpi-metric">
               <p id="kpi-deposits" class="kpi-value">0</p>
-              <span class="kpi-spark" id="kpi-spark-deposits" role="img" aria-label="No daily data"></span>
             </div>
+            <span class="kpi-spark" id="kpi-spark-deposits" role="img" aria-label="No daily data"></span>
             <p class="kpi-foot">Deposits this period</p>
           </div>
 
@@ -10360,8 +10376,8 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
             </div>
             <div class="kpi-metric">
               <p id="kpi-r2d" class="kpi-value">0%</p>
-              <span class="kpi-spark" id="kpi-spark-r2d" role="img" aria-label="No daily data"></span>
             </div>
+            <span class="kpi-spark" id="kpi-spark-r2d" role="img" aria-label="No daily data"></span>
             <p id="r2d-status" class="kpi-foot">No data</p>
           </div>
 
@@ -10376,8 +10392,8 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
             </div>
             <div class="kpi-metric">
               <p><span id="kpi-profit" class="kpi-value text-emerald-400">$0.00</span></p>
-              <span class="kpi-spark" id="kpi-spark-profit" role="img" aria-label="No daily data"></span>
             </div>
+            <span class="kpi-spark" id="kpi-spark-profit" role="img" aria-label="No daily data"></span>
             <p class="kpi-foot">
               <span id="kpi-roi">ROI: 0%</span><br>
               <span id="kpi-profit-total" title="Total revenue">Revenue: $0.00</span>
@@ -54900,7 +54916,7 @@ window.aqAsk = async function () {
       if (points.length === 1) return `<circle cx="${points[0][0]}" cy="${points[0][1]}" r="2.5" fill="currentColor"/>`;
       const coords = points.map(p => p.join(',')).join(' ');
       const first = points[0], last = points[points.length - 1];
-      return `<polygon points="${first[0]},35 ${coords} ${last[0]},35" fill="currentColor" opacity=".09"/>`
+      return `<polygon points="${first[0]},38 ${coords} ${last[0]},38" fill="currentColor" opacity=".14"/>`
         + `<polyline points="${coords}" fill="none" stroke="currentColor" stroke-width="1.65" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>`;
     }).join('');
     const last = values[values.length - 1];
