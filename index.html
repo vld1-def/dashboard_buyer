@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 23.12 13:40">
+  <meta name="build" content="build 23.12 13:48">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9703,29 +9703,30 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
 .st-grid td.is-merged{vertical-align:middle;white-space:normal;text-align:center}
 .st-grid td.is-merged.is-num{text-align:center}
 
-/* Winter accents: keep the existing dashboard layout and colours intact. */
-.winter-theme .sb-brand { position: relative; isolation: isolate;
-  background: radial-gradient(ellipse at 15% 0%, rgba(143,207,255,.15), transparent 78%); }
-.winter-theme .sb-brand::after {
-  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background-image: radial-gradient(circle at 14% 22%, #e5f5ff 0 1px, transparent 2px),
-    radial-gradient(circle at 37% 67%, #e5f5ff 0 1px, transparent 2px),
-    radial-gradient(circle at 82% 14%, #e5f5ff 0 1.5px, transparent 2.5px),
-    radial-gradient(circle at 94% 70%, #b8dfff 0 1px, transparent 2px);
-  opacity: .65;
+/* Winter style: decorative overlay, never a mouse/keyboard target.
+   No layout changes; modals and the floating dock sit above the snowfall. */
+.dashboard-snow {
+  position: fixed; inset: 0; overflow: hidden; z-index: 65;
+  pointer-events: none !important; user-select: none;
 }
-.winter-theme .sb-logo { position: relative; box-shadow: 0 0 16px -3px rgba(152,213,255,.6); }
-.winter-theme .sb-logo::after {
-  content: ""; position: absolute; pointer-events: none; left: -1px; right: -1px; top: -2px;
-  height: 7px; background: #edf7ff; border-radius: 10px 10px 55% 45%; transform: rotate(-5deg);
-  box-shadow: 0 2px 5px rgba(127,180,219,.35);
+.dashboard-snow, .dashboard-snow * { pointer-events: none !important; }
+.dashboard-snow-flake {
+  position: absolute; top: 0; left: var(--snow-x);
+  width: var(--snow-size); height: var(--snow-size);
+  border-radius: 50%; background: #e6f4ff; opacity: var(--snow-opacity);
+  animation: dashboard-snow-fall var(--snow-duration) var(--snow-delay) linear infinite;
 }
-.winter-theme .app-sidebar { border-right-color: rgba(140,198,236,.25); }
-.winter-theme .app-content {
-  background-image: radial-gradient(ellipse at 78% 0, rgba(127,195,255,.075), transparent 55%);
-  background-repeat: no-repeat;
+@keyframes dashboard-snow-fall {
+  from { transform: translate3d(0, -12px, 0); }
+  to { transform: translate3d(var(--snow-drift), calc(100vh / var(--zoom, 1) + 12px), 0); }
 }
-.winter-theme .sb-foot { border-top-color: rgba(141,198,236,.24); }
+@media (max-width: 640px) {
+  .dashboard-snow-flake:nth-child(n+15) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-snow { display: none !important; }
+  .dashboard-snow-flake { animation: none !important; }
+}
 #fl-search-status:empty { display: none; }
   </style>
   <link rel="stylesheet" href="tw.css?v=78b84dcb27">
@@ -9883,7 +9884,7 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
 })();
 </script>
 
-<div class="app-shell winter-theme">
+<div class="app-shell">
 
   <!-- ════════════ SIDEBAR ════════════ -->
   <aside class="app-sidebar" id="app-sidebar">
@@ -9987,7 +9988,7 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 23.12 13:40</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 23.12 13:48</div>
     </div>
   </aside>
 
@@ -21542,6 +21543,17 @@ document.addEventListener('keydown', e => {
                 <a href="docs/manual/Metodychka_CRM.pdf?v=a8c5b8646a" download="Instrukciya_bayera_CRM.pdf" class="set-btn set-btn-primary">Download</a>
                 <a href="docs/manual/Metodychka_CRM.pdf?v=a8c5b8646a" target="_blank" rel="noopener" class="set-btn set-btn-ghost">Open</a>
               </div>
+            </div>
+          </div>
+
+          <div class="set-group">
+            <h3 class="set-gtitle">Appearance</h3>
+            <div class="set-row" data-setting="dashboard appearance style winter snow none стиль зима зимовий сніг нічого">
+              <label class="set-label" for="dashboard-style">Style</label>
+              <select id="dashboard-style" onchange="setDashboardStyle(this.value)" class="set-input w-44">
+                <option value="none">None</option>
+                <option value="winter">Winter ❄</option>
+              </select>
             </div>
           </div>
 
@@ -54806,6 +54818,58 @@ window.aqAsk = async function () {
   };
 
   kpiNetPaint();
+
+  /* ─────────── Dashboard appearance ───────────
+     Only CSS transforms are animated. No tracking, mouse handlers or
+     redraw loop, and the overlay is removed entirely for None. */
+  const DASH_STYLE_KEY = 'dashboard_style';
+  const dashStyle = v => v === 'none' ? 'none' : 'winter';
+
+  function paintDashboardStyle(v) {
+    const mode = dashStyle(v);
+    const select = document.getElementById('dashboard-style');
+    if (select) select.value = mode;
+    const old = document.getElementById('dashboard-snow');
+    if (mode === 'none') { old?.remove(); return; }
+    if (old) return;
+    const shell = document.querySelector('.app-shell');
+    if (!shell) return;
+    const layer = document.createElement('div');
+    layer.id = 'dashboard-snow';
+    layer.className = 'dashboard-snow';
+    layer.setAttribute('aria-hidden', 'true');
+    layer.setAttribute('inert', '');
+    for (let i = 0; i < 28; i++) {
+      const flake = document.createElement('span');
+      flake.className = 'dashboard-snow-flake';
+      const duration = 14 + (i * 7 % 12);
+      flake.style.setProperty('--snow-x', ((i * 37.73 + 5) % 100).toFixed(2) + '%');
+      flake.style.setProperty('--snow-size', (1.5 + (i * 13 % 25) / 10) + 'px');
+      flake.style.setProperty('--snow-opacity', (.18 + (i * 11 % 35) / 100).toFixed(2));
+      flake.style.setProperty('--snow-duration', duration + 's');
+      flake.style.setProperty('--snow-delay', '-' + ((i * 7.31 + 2) % duration).toFixed(2) + 's');
+      flake.style.setProperty('--snow-drift', ((i * 17 % 61) - 30) + 'px');
+      layer.appendChild(flake);
+    }
+    shell.appendChild(layer);
+  }
+
+  window.setDashboardStyle = function (v) {
+    const mode = dashStyle(v);
+    paintDashboardStyle(mode);
+    try {
+      localStorage.setItem(DASH_STYLE_KEY, mode);
+      if (typeof setSaved === 'function') setSaved();
+    } catch (_) {
+      if (typeof toast === 'function') toast('Style changed, but could not be saved in this browser.', 'warn');
+    }
+  };
+
+  (function initDashboardStyle() {
+    let mode = 'winter'; // Keep the seasonal style until the user chooses None.
+    try { mode = dashStyle(localStorage.getItem(DASH_STYLE_KEY)); } catch (_) {}
+    paintDashboardStyle(mode);
+  })();
 
   /* ─────────── Chart style ─────────── */
   window.setChartStyle = function (v) {

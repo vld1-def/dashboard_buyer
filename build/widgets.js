@@ -1798,6 +1798,58 @@
 
   kpiNetPaint();
 
+  /* ─────────── Dashboard appearance ───────────
+     Only CSS transforms are animated. No tracking, mouse handlers or
+     redraw loop, and the overlay is removed entirely for None. */
+  const DASH_STYLE_KEY = 'dashboard_style';
+  const dashStyle = v => v === 'none' ? 'none' : 'winter';
+
+  function paintDashboardStyle(v) {
+    const mode = dashStyle(v);
+    const select = document.getElementById('dashboard-style');
+    if (select) select.value = mode;
+    const old = document.getElementById('dashboard-snow');
+    if (mode === 'none') { old?.remove(); return; }
+    if (old) return;
+    const shell = document.querySelector('.app-shell');
+    if (!shell) return;
+    const layer = document.createElement('div');
+    layer.id = 'dashboard-snow';
+    layer.className = 'dashboard-snow';
+    layer.setAttribute('aria-hidden', 'true');
+    layer.setAttribute('inert', '');
+    for (let i = 0; i < 28; i++) {
+      const flake = document.createElement('span');
+      flake.className = 'dashboard-snow-flake';
+      const duration = 14 + (i * 7 % 12);
+      flake.style.setProperty('--snow-x', ((i * 37.73 + 5) % 100).toFixed(2) + '%');
+      flake.style.setProperty('--snow-size', (1.5 + (i * 13 % 25) / 10) + 'px');
+      flake.style.setProperty('--snow-opacity', (.18 + (i * 11 % 35) / 100).toFixed(2));
+      flake.style.setProperty('--snow-duration', duration + 's');
+      flake.style.setProperty('--snow-delay', '-' + ((i * 7.31 + 2) % duration).toFixed(2) + 's');
+      flake.style.setProperty('--snow-drift', ((i * 17 % 61) - 30) + 'px');
+      layer.appendChild(flake);
+    }
+    shell.appendChild(layer);
+  }
+
+  window.setDashboardStyle = function (v) {
+    const mode = dashStyle(v);
+    paintDashboardStyle(mode);
+    try {
+      localStorage.setItem(DASH_STYLE_KEY, mode);
+      if (typeof setSaved === 'function') setSaved();
+    } catch (_) {
+      if (typeof toast === 'function') toast('Style changed, but could not be saved in this browser.', 'warn');
+    }
+  };
+
+  (function initDashboardStyle() {
+    let mode = 'winter'; // Keep the seasonal style until the user chooses None.
+    try { mode = dashStyle(localStorage.getItem(DASH_STYLE_KEY)); } catch (_) {}
+    paintDashboardStyle(mode);
+  })();
+
   /* ─────────── Вигляд графіка ─────────── */
   window.setChartStyle = function (v) {
     localStorage.setItem('chart_style', v);
