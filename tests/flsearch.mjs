@@ -75,5 +75,6 @@ ctx.full=full;
 const remark=run("flApBody(flApParse(full).rows[0], ['login','pass','skip','skip'], '0', 'test.txt').remark");
 assert.match(remark,/skipped-data/);assert.ok(remark.includes('z'.repeat(2500)));
 assert.match(remark,/#tag/);assert.doesNotMatch(remark,/\[ads:42\]/);
+assert.match(run("flApRemarkIssue({remark:'z'.repeat(2500)})"),/2500 characters/);
 run('flClearContentCache()');
-console.log('PASS: hidden files, full text over 400 KB, tags, cabinet IDs, UTF-8, cache, global search, permission gate, escaping, cancellation and complete Remark');
+console.log('PASS: hidden files, full text over 400 KB, tags, cabinet IDs, UTF-8, cache, global search, permission gate, escaping, cancellation and complete non-cookie/UA Remark with preflight limit');

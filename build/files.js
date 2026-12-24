@@ -1340,9 +1340,13 @@ function flApBody(row, map, groupId, title) {
   };
   const login = pick('login'), cookie = pick('cookie');
   if (!login && !cookie) return null;
-  // Preserve every original field, even unmapped columns; never silently truncate.
-  const source = row.source ?? [...row.cells, row.tail || ''].filter(Boolean).join(' | ');
-  const notes = ['CRM: ' + title + ' line ' + (row.line + 1), source];
+  // Preserve every other field (including unmapped columns and tags).
+  // Cookies and User-Agent already have dedicated profile fields; duplicating
+  // their often long values in Remark exceeds AdsPower's 2000-character limit.
+  const exclude = new Set(['cookie', 'ua']);
+  const source = [...row.cells.filter((v, c) => v && !exclude.has(map[c]) && !exclude.has(flApKind(v))),
+    row.tail || ''].filter(Boolean).join(' | ');
+  const notes = ['CRM: ' + title + ' line ' + (row.line + 1), source].filter(Boolean);
   const body = {
     group_id: String(groupId || '0'),
     name: (pick('name') || login || (title + ' #' + (row.line + 1))).slice(0, 100),
@@ -1363,6 +1367,15 @@ function flApBody(row, map, groupId, title) {
   body.fingerprint_config = /Windows NT/i.test(ua) ? { ua }
     : { random_ua: { ua_system_version: ['Windows 10', 'Windows 11'] } };
   return body;
+}
+
+// Do not silently truncate other account data or send an invalid request.
+const FL_AP_REMARK_MAX = 2000;
+function flApRemarkIssue(body) {
+  const n = (body.remark || '').length;
+  return n > FL_AP_REMARK_MAX
+    ? 'Remark is ' + n + ' characters (max 2000). Shorten this line in Files and retry.'
+    : '';
 }
 
 // Дописуємо позначки, не чіпаючи ні порядку рядків, ні їхніх кінців.
@@ -1517,6 +1530,8 @@ window.flApSend = async function () {
     if (mine.stop || flAp !== mine) break;
     const body = flApBody(row, mine.map, mine.group, title);
     if (!body) { row.st = 'No login or cookies in this line'; row.bad = true; failed++; flApPaint(); continue; }
+    const issue = flApRemarkIssue(body);
+    if (issue) { row.st = issue; row.bad = true; failed++; flApPaint(); continue; }
     row.st = 'sending…'; row.bad = false; flApPaint();
     let res = null;
     try { res = await flApCall('/api/v1/user/create', body); }
@@ -1579,7 +1594,7 @@ function flApHtml() {
   const bar = '<div class="fl-txt-bar fl-ap-bar">'
     + '<button type="button" class="fl-mini" onclick="flApBack()"' + (a.busy ? ' disabled' : '') + '>← Back</button>'
     + state + '<span class="fl-ap-dim">Folder</span>' + grp + send
-    + '<span class="fl-ap-dim" title="All fields, including credentials, will be copied to AdsPower Remark">Full row → Remark</span>'
+    + '<span class="fl-ap-dim" title="All other fields (including unmapped columns) go to Remark. Cookies and User-Agent are excluded; max 2000 characters.">Row → Remark (no cookies / UA)</span>'
     + '<span class="fl-ap-dim">' + a.rows.length + ' account(s)' + (sentN ? ', ' + sentN + ' already sent' : '') + '</span></div>';
 
   const help = a.bridge === 'down'
