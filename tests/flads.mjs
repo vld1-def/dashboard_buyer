@@ -21,7 +21,7 @@ const OUT = fs.readFileSync('index.html', 'utf8');
 const a = FL.indexOf('const FL_AP_URL');
 const b = FL.indexOf('let flAp = null;');
 const api = new Function(FL.slice(a, b)
-  + '\nreturn { flApStrip, flApDelim, flApParse, flApProxy, flApKind, flApBody, flApMarkText, FL_AP_URL };')();
+  + '\nreturn { flApStrip, flApDelim, flApParse, flApProxy, flApKind, flApBody, flApMarkText, flApRemarkIssue, FL_AP_URL };')();
 
 const COOKIE = '[{"domain":".facebook.com","name":"c_user","value":"100000000000001"},{"domain":".facebook.com","name":"xs","value":"a:b;c"}]';
 const TXT = [
@@ -47,6 +47,20 @@ ok('проксі host:port:user:pass розібрано', body.user_proxy_config
   && body.user_proxy_config.proxy_port === '8080' && body.user_proxy_config.proxy_user === 'pu'
   && body.user_proxy_config.proxy_password === 'pp' && body.user_proxy_config.proxy_soft === 'other', body.user_proxy_config);
 ok('юзер-агент і примітка з назвою файла', body.fingerprint_config.ua.startsWith('Mozilla/5.0') && /CRM: batch\.txt line 2/.test(body.remark));
+ok('cookies and UA are excluded from Remark, other fields retained', !body.remark.includes(COOKIE)
+  && !body.remark.includes('Mozilla/') && body.remark.includes('Passw0rd!')
+  && body.remark.includes('proxy.example.net') && body.remark.includes('JBSW Y3DP EHPK 3PXP'));
+const LONG_COOKIE = '[{"name":"xs","value":"' + 'Z'.repeat(4500) + '"}]';
+const withLong = api.flApParse('test@example.com|pw|' + LONG_COOKIE + '|Mozilla/5.0 (Windows NT 10.0)|extra #tag');
+const longBody = api.flApBody(withLong.rows[0], ['login','pass','cookie','ua','skip'], '0', 'file.txt');
+ok('long cookies still reach profile, not Remark; tag and extra data remain', longBody.cookie === LONG_COOKIE
+  && longBody.remark.length < 2000 && !longBody.remark.includes('Z'.repeat(50))
+  && !longBody.remark.includes('Mozilla/') && longBody.remark.includes('extra') && longBody.remark.includes('#tag'));
+const unmapped = api.flApBody(withLong.rows[0], ['login','pass','skip','skip','skip'], '0', 'file.txt');
+ok('detected cookie and UA excluded even if unmapped', !unmapped.remark.includes('Z'.repeat(50)) && !unmapped.remark.includes('Mozilla/'));
+ok('2000 character boundary and over-limit guard', api.flApRemarkIssue({remark:'a'.repeat(2000)}) === ''
+  && /2001 characters/.test(api.flApRemarkIssue({remark:'a'.repeat(2001)})));
+ok('preflight occurs before profile creation', /flApRemarkIssue\(body\)[\s\S]*?flApCall\('\/api\/v1\/user\/create', body\)/.test(FL));
 const fpX = api.flApBody(p.rows[1], p.map, '0', 'f').fingerprint_config;
 const fpNone = api.flApBody({ line: 0, cells: ['x@example.com', 'pw'], tail: '' }, ['login', 'pass'], '0', 'f').fingerprint_config;
 const fpIos = api.flApBody({ line: 0, cells: ['x@example.com', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)'], tail: '' }, ['login', 'ua'], '0', 'f').fingerprint_config;
