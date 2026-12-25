@@ -44,10 +44,12 @@ const r = await page.evaluate(async () => {
   out.rowAdded = uqFiles.some(f => f.name === 'UZ_3.mp4');
   out.modalAfterRow = modal();
 
-  // Поза чергою — як було: відкриває вікно.
+  // Поза чергою — так само тихо і з іменованим повідомленням.
   crQueueOnly = false;
-  crUniqRow(null, 'GE_4');
+  await crUniqRow(null, 'GE_4');
   out.modalOutside = modal();
+  out.outsideAdded = uqFiles.some(f => f.name === 'GE_4.mp4');
+  out.outsideToast = [...document.querySelectorAll('#toast-wrap .toast')].map(x => x.textContent).join(' | ');
   document.getElementById('uniq-modal').classList.add('hidden');
   return out;
 });
@@ -57,6 +59,7 @@ ok('уся черга лягла в список унікалізатора', r.
 ok('вікно при цьому не відкрилось', r.modalAfterBulk === false, r);
 ok('повторне додавання не дублює', r.noDup, r);
 ok('у режимі черги кнопка в рядку додає тихо', r.rowAdded && r.modalAfterRow === false, r);
-ok('поза чергою кнопка відкриває унікалізатор, як раніше', r.modalOutside === true, r);
+ok('поза чергою теж додає без відкриття модалки', r.outsideAdded && r.modalOutside === false, r);
+ok('сповіщення при фактичному додаванні містить назву креатива', /Creative GE_4 added to the Uniqueizer/.test(r.outsideToast), r.outsideToast);
 
 await done(browser, srv, errs);
