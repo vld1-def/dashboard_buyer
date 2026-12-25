@@ -961,12 +961,7 @@ rest = sub(rest,
   }""",
   'зріз KPI')
 
-# Таска відкривається по кліку: id приходить із розмітки завжди рядком,
-# а в taskData він може бути числом — строге порівняння мовчки не знаходило нічого
-rest = sub(rest,
-  "  const task = taskData.find(t => t.id === id);",
-  "  const task = taskData.find(t => String(t.id) === String(id));",
-  'пошук таски за id')
+# Порівняння ID таски вже виправлено в index-legacy.html.
 
 # Spend by Agency: агенції без спенда не показуємо, порожній блок ховаємо цілком
 rest = sub(rest,

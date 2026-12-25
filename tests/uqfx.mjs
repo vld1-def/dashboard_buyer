@@ -25,10 +25,10 @@ const g = await page.evaluate(() => {
 const fcA = g.a[g.a.indexOf('-filter_complex') + 1] || '';
 ok('хук вмикає другий прохід', g.need && !g.none, g);
 ok('відео зсунуте на старт (2 с чорного під хуком), звук теж', /tpad=start_duration=2\.00/.test(fcA) && /adelay=2000\|2000/.test(fcA), fcA);
-ok('Auto з чорним фоном → ключ по чорному, плавне зникнення', /colorkey=0x000000:0\.30:0\.10/.test(fcA) && /fade=t=out:st=2\.50:d=0\.50:alpha=1/.test(fcA), fcA);
+ok('Auto з чорним фоном → ключ по чорному, плавне зникнення', fcA.includes('max(max(r(X,Y),g(X,Y)),b(X,Y))/255-(0.2)') && /fade=t=out:st=2\.50:d=0\.50:alpha=1/.test(fcA), fcA);
 ok('хук у розмір кадру 1090x1090', /scale=1090:1090:force_original_aspect_ratio=increase,crop=1090:1090/.test(fcA), fcA);
 const fcB = g.b[g.b.indexOf('-filter_complex') + 1] || '';
-ok('зелений фон → хромакей по зеленому; звук відео + хука', /colorkey=0x00FF00/.test(fcB) && /amix=inputs=2/.test(fcB), fcB);
+ok('зелений фон → хромакей по зеленому; звук відео + хука', fcB.includes('g(X,Y)-max(r(X,Y),b(X,Y))') && /amix=inputs=2/.test(fcB), fcB);
 
 const ci = g.c.indexOf('fx.mp4');
 ok('обрізаний хук: -ss 10 -t 3 перед його входом, зникнення від кінця шматка', g.c[ci - 5] === '-ss' && g.c[ci - 4] === '10.00' && g.c[ci - 3] === '-t' && g.c[ci - 2] === '3.00' && g.c[ci - 1] === '-i'

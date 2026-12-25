@@ -439,8 +439,7 @@ function uqPostArgs(v, out, opt) {
     if (M.vol && !opt.noAudio) fc.push('[0:a]' + M.vol + '[ma]');
   }
   /* ХУК ПОВЕРХ ВІДЕО: наше відео зсунуте на start (до того — чорне під
-     хуком), хук без фону (зелений → colorkey, чорний → colorkey по
-     чорному) і з плавним зникненням лягає зверху. Звук нашого відео
+     хуком), хук без фону (той самий ключ, що в превʼю) і з плавним зникненням лягає зверху. Звук нашого відео
      зсувається разом із ним. */
   let aSrc = (M && M.vol && !opt.noAudio) ? '[ma]' : '[0:a]', aFx = (M && M.vol && !opt.noAudio) ? '[ma]' : '';
   if (uqFx && out) {
@@ -451,9 +450,7 @@ function uqPostArgs(v, out, opt) {
     if (uqFx.dur && (fa > 0 || uqFxB(uqFx) < uqFx.dur - 0.05)) args.push('-t', fn.toFixed(2));
     args.push('-i', 'fx.' + uqFx.ext);
     fc.push(S > 0 ? `${last}tpad=start_duration=${S.toFixed(2)}:start_mode=add:color=black[fb]` : `${last}null[fb]`);
-    const key = uqFxKey(uqFx);
-    const kf = key === 'green' ? `,colorkey=0x00FF00:${uqFx.sim.toFixed(2)}:${uqFx.soft.toFixed(2)}`
-      : key === 'black' ? `,colorkey=0x000000:${uqFx.sim.toFixed(2)}:${uqFx.soft.toFixed(2)}` : '';
+    const kf = uqFxKeyFilter(uqFx);
     const D = uqFx.dur ? uqFxN(uqFx) : 0, F = Math.min(uqFx.fade || 0, D);
     const fd = D && F > 0 ? `,fade=t=out:st=${(D - F).toFixed(2)}:d=${F.toFixed(2)}:alpha=1` : '';
     fc.push(`[${fi}:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,fps=30,format=rgba${kf}${fd}[fxk]`);
@@ -640,6 +637,25 @@ if (typeof uqCoverClear === 'function' && !uqCoverClear.__uqx) {
    другому проході ffmpeg (uqPostArgs). */
 let uqFx = null;   // { id, name, data, ext, url, dur, key, sim, soft, start, fade, snd, auto }
 const uqFxKey = fx => fx.key === 'auto' ? (fx.auto || 'none') : fx.key;
+/* Canvas і FFmpeg використовують ту саму метрику кольору та межі
+   Strength / Soft edges. colorkey вимірював іншу відстань RGB. */
+function uqFxKeyRange(fx) {
+  return { lo: +(fx.sim - fx.soft).toFixed(3), hi: +(fx.sim + fx.soft + 0.001).toFixed(3) };
+}
+function uqFxKeyAlpha(key, r, g, b, lo, hi) {
+  const value = key === 'green' ? (hi - (g - Math.max(r, b)) / 255) / (hi - lo)
+    : key === 'black' ? (Math.max(r, g, b) / 255 - lo) / (hi - lo) : 1;
+  return Math.max(0, Math.min(1, value));
+}
+function uqFxKeyFilter(fx) {
+  const key = uqFxKey(fx);
+  if (key !== 'green' && key !== 'black') return '';
+  const { lo, hi } = uqFxKeyRange(fx);
+  const value = key === 'green'
+    ? `(${hi}-(g(X,Y)-max(r(X,Y),b(X,Y)))/255)`
+    : `(max(max(r(X,Y),g(X,Y)),b(X,Y))/255-(${lo}))`;
+  return `,format=gbrap,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*clip(${value}/(${hi}-(${lo})),0,1)':i=nearest,format=rgba`;
+}
 /* «а як хук обрізати?» — шматок файлу хука: from…to (секунди файлу).
    На виході хук завжди стартує з 0, триває len = to − from. */
 const uqFxA = fx => Math.max(0, Math.min(+fx.from || 0, (fx.dur || 0) - 0.1));
@@ -932,12 +948,10 @@ function uqFxStart() {
       if (D && F > 0 && t > D - F) fade = Math.max(0, (D - t) / F);
       if (key !== 'none' || fade < 1) {
         const im = og.getImageData(0, 0, W, H), d = im.data;
-        const lo = fx.sim - fx.soft, hi = fx.sim + fx.soft + 1e-3;
+        const { lo, hi } = uqFxKeyRange(fx);
         for (let i = 0; i < d.length; i += 4) {
           const r = d[i], gg = d[i + 1], b = d[i + 2];
-          let a = 1;
-          if (key === 'green') { const k = (gg - Math.max(r, b)) / 255; a = k <= lo ? 1 : k >= hi ? 0 : 1 - (k - lo) / (hi - lo); }
-          else if (key === 'black') { const l = Math.max(r, gg, b) / 255; a = l >= hi ? 1 : l <= lo ? 0 : (l - lo) / (hi - lo); }
+          const a = uqFxKeyAlpha(key, r, gg, b, lo, hi);
           d[i + 3] = d[i + 3] * a * fade;
         }
         og.putImageData(im, 0, 0);
