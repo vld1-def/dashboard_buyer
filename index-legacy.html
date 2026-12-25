@@ -1940,18 +1940,18 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0; position:abs
   </div>
   <!-- ОСНОВНА МОДАЛКА ТАСКІВ -->
 <div id="task-modal" class="hidden fixed inset-0 z-50 modal-overlay flex items-center justify-center p-4">
-  <div class="card w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden h-[700px] flex flex-col">
+  <div class="card mission-panel">
     <!-- Header з Табами -->
-    <div class="p-6 border-b border-gray-500/10 bg-gray-500/5">
-      <div class="flex justify-between items-center mb-6">
-        <h2 class="text-xl italic font-black text-purple-500 uppercase tracking-tighter">Mission Center</h2>
-        <button onclick="toggleTaskModal()" class="text-muted-dynamic hover:text-red-500 transition">✕</button>
+    <div class="mission-header">
+      <div class="mission-title-row">
+        <h2 class="mission-title">Mission Center</h2>
+        <button onclick="toggleTaskModal()" class="mission-close" aria-label="Close Mission Center">✕</button>
       </div>
       
       <!-- Форма додавання з Пріоритетом -->
-      <div class="flex gap-2 mb-6">
-        <input type="text" id="new-task-input" placeholder="Describe the task..." class="flex-1 bg-black/20 border border-white/10 rounded-xl px-4 py-2 outline-none focus:border-purple-500 text-sm">
-        <select id="new-task-priority" class="w-28 bg-black/20 border border-white/10 rounded-xl px-2 text-[10px] font-bold">
+      <div class="mission-create">
+        <input type="text" id="new-task-input" placeholder="Describe the task..." class="mission-input">
+        <select id="new-task-priority" class="mission-priority">
           <option value="Low">Low</option>
           <option value="Medium">Medium</option>
           <option value="High" class="text-red-500">High</option>
@@ -1963,21 +1963,21 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0; position:abs
           <span class="tk-bell-t" id="new-task-remind-t"></span>
         </button>
         <input type="hidden" id="new-task-remind" onchange="tkBellPaint('new-task-remind')">
-        <button onclick="submitNewTask()" class="bg-purple-600 hover:bg-purple-500 px-6 py-2 rounded-xl font-bold text-xs text-white uppercase">Add</button>
+        <button onclick="submitNewTask()" class="mission-add">Add</button>
       </div>
-      <p id="tk-tg-hint" class="hidden -mt-4 mb-4 text-[10px] font-bold text-amber-400/90">Reminders go to Telegram — connect it in Settings → Telegram alerts.</p>
+      <p id="tk-tg-hint" class="hidden mission-hint">Reminders go to Telegram — connect it in Settings → Telegram alerts.</p>
 
       <!-- ТАБИ з лічильниками -->
-      <div class="flex gap-4 border-b border-white/5">
-        <button onclick="filterTasks('Not in progress')" id="tab-not-in-progress" class="task-tab pb-2 text-[11px] font-bold px-2">В роботі <span id="count-new" class="ml-1 opacity-50">0</span></button>
-        <button onclick="filterTasks('In progress')" id="tab-in-progress" class="task-tab pb-2 text-[11px] font-bold px-2">Процес <span id="count-process" class="ml-1 opacity-50">0</span></button>
-        <button onclick="filterTasks('Completed')" id="tab-completed" class="task-tab pb-2 text-[11px] font-bold px-2">Виконано <span id="count-done" class="ml-1 opacity-50">0</span></button>
-        <button onclick="filterTasks('All')" id="tab-all" class="task-tab pb-2 text-[11px] font-bold px-2">Всі <span id="count-all" class="ml-1 opacity-50">0</span></button>
+      <div class="mission-tabs">
+        <button onclick="filterTasks('Not in progress')" id="tab-not-in-progress" class="task-tab mission-tab">В роботі <span id="count-new" class="mission-count">0</span></button>
+        <button onclick="filterTasks('In progress')" id="tab-in-progress" class="task-tab mission-tab">Процес <span id="count-process" class="mission-count">0</span></button>
+        <button onclick="filterTasks('Completed')" id="tab-completed" class="task-tab mission-tab">Виконано <span id="count-done" class="mission-count">0</span></button>
+        <button onclick="filterTasks('All')" id="tab-all" class="task-tab mission-tab">Всі <span id="count-all" class="mission-count">0</span></button>
       </div>
     </div>
 
     <!-- Контейнер списку -->
-    <div id="task-list-container" class="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-3"></div>
+    <div id="task-list-container" class="mission-grid custom-scrollbar"></div>
   </div>
 </div>
 
@@ -3811,7 +3811,7 @@ function crSidebarRow(c, qEsc, gEsc, fEsc) {
           : ''}</span>
         ${crModBadge(c.cid)}
         <span class="text-[10px] font-bold opacity-60 flex-shrink-0">$${Math.round(c.s)}</span>
-        <button onclick="crUniqRow(event, '${cidEsc}')" title="${crQueueOnly ? 'Add to the Uniqueizer list (downloads from Drive, the window stays closed)' : 'Uniqueize — open the Uniqueizer with this creative from Drive'}"
+        <button onclick="crUniqRow(event, '${cidEsc}')" title="Add to the Uniqueizer list (downloads from Drive, the window stays closed)"
                 class="cr-uq-btn flex-shrink-0 opacity-40 hover:opacity-100 transition p-0.5 rounded hover:bg-white/10">
           <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 13.5l7-7M9.5 3v2M12 5.5h2M12.3 3.2l-1.4 1.4M6.5 2.5v1.5M13.5 9v1.5"/></svg>
         </button>
@@ -6511,33 +6511,41 @@ function renderTasks(filter) {
 
   const filtered = filter === 'All' ? taskData : taskData.filter(t => t.status === filter);
   
-  if (!filtered.length) { 
-    container.innerHTML = `<div class="text-center py-20 opacity-20 italic">No tasks in "${filter}"</div>`; 
-    return; 
+  if (!filtered.length) {
+    container.innerHTML = '<div class="mission-empty">No tasks in "' + escapeHtml(String(filter)) + '"</div>';
+    return;
   }
 
-  const priorityOrder = { 'High': 1, 'Medium': 2, 'Low': 3 };
-  filtered.sort((a,b) => priorityOrder[a.priority] - priorityOrder[b.priority] || b.id - a.id).forEach(t => {
-    container.innerHTML += `
-      <div class="card p-4 rounded-2xl prio-${t.priority.toLowerCase()} flex items-center justify-between group hover:bg-white/[0.03] transition-all cursor-pointer" onclick="openTaskDetails('${t.id}')">
-        <div class="flex flex-col flex-1 min-w-0 pr-4">
-          <div class="flex items-center gap-2 mb-1">
-            <span class="text-[9px] font-black opacity-30">${normalizeDate(t.created_at)}</span>
-            ${t.tag === 'TeamLead' ? '<span class="bg-red-500 text-[8px] px-1.5 rounded text-white font-black animate-pulse">TL</span>' : ''}
-            ${tkRemindBadge(t)}
-          </div>
-          <p class="text-sm task-text-style truncate opacity-90">${t.text}</p>
-        </div>
-        <div class="flex items-center gap-3 shrink-0" onclick="event.stopPropagation()">
-          <div class="flex gap-1.5 border-r border-white/5 pr-3">
-            <button onclick="changeStatus('${t.id}', 'Not in progress')" class="w-2.5 h-2.5 rounded-full bg-slate-500 hover:scale-150 transition-transform"></button>
-            <button onclick="changeStatus('${t.id}', 'In progress')" class="w-2.5 h-2.5 rounded-full bg-yellow-500 hover:scale-150 transition-transform"></button>
-            <button onclick="changeStatus('${t.id}', 'Completed')" class="w-2.5 h-2.5 rounded-full bg-green-500 hover:scale-150 transition-transform"></button>
-          </div>
-          <button onclick="deleteTaskRow('${t.id}')" class="text-muted-dynamic hover:text-red-500 transition opacity-0 group-hover:opacity-100 p-1">✕</button>
-        </div>
-      </div>`;
-  });
+  const priorityOrder = { High: 1, Medium: 2, Low: 3 };
+  const statuses = { 'Not in progress': 'To do', 'In progress': 'In progress', Completed: 'Completed' };
+  const statusClasses = { 'Not in progress': 'todo', 'In progress': 'progress', Completed: 'done' };
+  container.innerHTML = [...filtered].sort((a,b) => (priorityOrder[a.priority] || 4) - (priorityOrder[b.priority] || 4) || b.id - a.id).map(t => {
+    const id = escapeHtml(String(t.id));
+    const priority = priorityOrder[t.priority] ? t.priority : 'Low';
+    const status = statuses[t.status] || statuses['Not in progress'];
+    const state = statusClasses[t.status] || 'todo';
+    const switches = Object.keys(statuses).map(k =>
+      `<button type="button" class="mission-state-btn is-${statusClasses[k]}${k === t.status ? ' is-current' : ''}"
+        title="${statuses[k]}" aria-label="Mark as ${statuses[k]}" aria-pressed="${k === t.status}" data-task-id="${id}" data-status="${k}"
+        onclick="changeStatus(this.dataset.taskId, this.dataset.status)"><span></span></button>`).join('');
+    return `<article class="mission-card is-${priority.toLowerCase()}">
+      <button type="button" class="mission-card-main" data-task-id="${id}" onclick="openTaskDetails(this.dataset.taskId)">
+        <span class="mission-card-meta">
+          <span class="mission-priority-badge">${priority}</span>
+          <span class="mission-card-date">${escapeHtml(String(normalizeDate(t.created_at)))}</span>
+          ${t.tag === 'TeamLead' ? '<span class="mission-tl">TL</span>' : ''}
+          ${tkRemindBadge(t)}
+        </span>
+        <span class="mission-card-text">${escapeHtml(String(t.text || ''))}</span>
+      </button>
+      <div class="mission-card-foot">
+        <span class="mission-status is-${state}"><i></i>${status}</span>
+        <span class="mission-actions">${switches}
+          <button type="button" class="mission-delete" title="Delete task" aria-label="Delete task" data-task-id="${id}" onclick="deleteTaskRow(this.dataset.taskId)">✕</button>
+        </span>
+      </div>
+    </article>`;
+  }).join('');
 }
 
 // Функція видалення таска (SQL)
@@ -6748,9 +6756,9 @@ function updateMilestones(data) {
 
 // --- 4. ФУНКЦІЇ ДЕТАЛЬНОГО ПЕРЕГЛЯДУ ТАСКІВ ---
 function openTaskDetails(id) {
-  const task = taskData.find(t => t.id === id);
+  const task = taskData.find(t => String(t.id) === String(id));
   if (!task) return;
-  currentEditingTaskId = id;
+  currentEditingTaskId = task.id;
   const modal = document.getElementById('task-detail-modal');
   document.getElementById('detail-date').innerText = normalizeDate(task.created_at);
   document.getElementById('detail-text-input').value = task.text;

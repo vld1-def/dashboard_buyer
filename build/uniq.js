@@ -574,19 +574,20 @@ window.uqDriveList = function () {
     .map(n => `<option value="${String(n).replace(/"/g, '&quot;')}">`).join('');
 };
 
-window.uqDriveAdd = async function (name, retried) {
+window.uqDriveAdd = async function (name, retried, background = false) {
   const inp = document.getElementById('uq-drive-in');
   const cid = String(name != null ? name : (inp && inp.value) || '').trim();
-  if (!cid || uqDriveBusy) return;
+  if (!cid) return { status: 'error', message: 'No creative name' };
+  if (uqDriveBusy) return { status: 'busy' };
+  const fail = message => { uqDriveSay(message, true); return { status: 'error', message }; };
   if (typeof teamDriveFolderId === 'undefined' || !teamDriveFolderId) {
-    uqDriveSay('The Drive folder is not set — add it in Settings → Integrations → Google Drive.', true);
-    return;
+    return fail('The Drive folder is not set — add it in Settings → Integrations → Google Drive.');
   }
   uqDriveBusy = true;
   uqDriveSay('Looking for ' + cid + ' in Drive…');
   try {
     const f = await driveFindCreative(cid);
-    if (!f || !f.id) { uqDriveSay('No file named ' + cid + ' in the Drive folder.', true); return; }
+    if (!f || !f.id) return fail('No file named ' + cid + ' in the Drive folder.');
     const res = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(f.id)
       + '?alt=media&key=' + _driveKey());
     if (!res.ok) throw new Error(res.status === 403 || res.status === 404
@@ -609,35 +610,45 @@ window.uqDriveAdd = async function (name, retried) {
     if (/^video\//.test(type) || /\.(mp4|mov|m4v|webm|avi|mkv)$/i.test(f.name)) {
       uqMode('video');
       const seen = new Set(uqFiles.map(x => x.name + '|' + x.size));
-      if (!seen.has(file.name + '|' + file.size)) uqFiles.push(file);
-      if (uqBusy) uqQueueDirty = true;
+      const duplicate = seen.has(file.name + '|' + file.size);
+      if (!duplicate) uqFiles.push(file);
+      if (uqBusy && !duplicate) uqQueueDirty = true;
       uqRenderFileList();
-      uqDriveSay('Added ' + f.name + ' to the video queue.');
+      uqDriveSay(duplicate ? f.name + ' is already in the video queue.' : 'Added ' + f.name + ' to the video queue.');
+      if (inp && name == null) inp.value = '';
+      return { status: duplicate ? 'duplicate' : 'added', name: f.name };
     } else if (/^image\//.test(type) || /\.(png|jpe?g|webp)$/i.test(f.name)) {
       uqMode('image');
-      await uiPick([file]);
-      uqDriveSay('Added ' + f.name + ' to images.');
+      const duplicate = uiSrc.some(x => x.name === file.name);
+      if (!duplicate) {
+        const before = uiSrc.length;
+        await uiPick([file]);
+        if (uiSrc.length === before) return fail('Could not read ' + f.name);
+      }
+      uqDriveSay(duplicate ? f.name + ' is already in images.' : 'Added ' + f.name + ' to images.');
+      if (inp && name == null) inp.value = '';
+      return { status: duplicate ? 'duplicate' : 'added', name: f.name };
     } else {
-      uqDriveSay(f.name + ' is neither a video nor an image.', true);
+      return fail(f.name + ' is neither a video nor an image.');
     }
-    if (inp && name == null) inp.value = '';
   } catch (e) {
     const net = e instanceof TypeError;          // «Failed to fetch»: відповіді не було взагалі
     if (inp && name == null) inp.value = '';
     if (net && typeof uqBusy !== 'undefined' && uqBusy) {
       uqDriveBusy = false;
+      if (background) return { status: 'deferred' };
       uqDriveLater(cid);
-      return;
+      return { status: 'deferred' };
     }
     if (net && !retried) {
       uqDriveBusy = false;
       uqDriveSay('The download broke off — trying ' + cid + ' once more…');
       await new Promise(r => setTimeout(r, 4000));
-      return uqDriveAdd(cid, true);
+      return await uqDriveAdd(cid, true, background);
     }
-    uqDriveSay('Could not add ' + cid + ': ' + (net
+    return fail('Could not add ' + cid + ': ' + (net
       ? 'the download broke off (network or not enough memory in this tab). Try again in a moment.'
-      : (e.message || e)), true);
+      : (e.message || e)));
   } finally {
     uqDriveBusy = false;
   }
@@ -683,49 +694,54 @@ if (typeof openUniqModal === 'function' && !openUniqModal.__drive) {
    йде перший), прогрес — у тості. Клікати можна далі: нові креативи
    стають у хвіст. Вікно унікалізатора потім відкривається вже з
    готовим списком. */
-let uqBg = [], uqBgRun = false, uqBgDone = 0, uqBgBad = [];
+let uqBg = [], uqBgRun = false;
+const uqBgPending = new Set();
+const uqBgKey = name => String(name || '').trim().replace(/\.(mp4|mov|m4v|webm|avi|mkv|png|jpe?g|webp)$/i, '').toLowerCase();
 window.uqBgAdd = async function (cids) {
   if (!uqDriveOn()) {
     toast('Connect Google Drive in Settings → Integrations — the Uniqueizer takes creatives from there', 'warn', 4000);
     return;
   }
-  const have = new Set(uqFiles.map(f => String(f.name || '').replace(/\.[^.]+$/, '').trim().toLowerCase()));
-  let skipped = 0;
+  const have = new Set([...uqFiles, ...uiSrc].map(f => uqBgKey(f.name)));
+  const fresh = [];
   cids.forEach(c => {
-    const k = String(c || '').trim();
+    const name = String(c || '').trim(), k = uqBgKey(name);
     if (!k) return;
-    if (have.has(k.toLowerCase()) || uqBg.includes(k)) { skipped++; return; }
-    uqBg.push(k);
+    if (have.has(k)) { toast(name + ' is already in the Uniqueizer', 'ok', 2500); return; }
+    if (uqBgPending.has(k)) { toast(name + ' is already waiting for the Uniqueizer', '', 2500); return; }
+    uqBgPending.add(k); uqBg.push(name); fresh.push(name);
   });
-  if (!uqBg.length) { if (skipped) toast('Already in the Uniqueizer list', 'ok', 2000); return; }
-  if (uqBgRun) { toast('Added to the Uniqueizer line-up (' + uqBg.length + ' waiting)', 'ok', 1800); return; }
-  uqBgRun = true; uqBgDone = 0; uqBgBad = [];
+  if (!fresh.length) return;
+  if (uqBgRun) { toast('Queued for the Uniqueizer: ' + fresh.join(', '), '', 2500); return; }
+  uqBgRun = true;
   const step = toastStep();
   try {
     while (uqBg.length) {
-      const c = uqBg.shift();
-      const n = uqBgDone + uqBgBad.length + 1, of = n + uqBg.length;
-      step.say('Uniqueizer: downloading ' + c + (of > 1 ? ' (' + n + ' of ' + of + ')' : '') + '…');
-      while (uqDriveBusy) await new Promise(r => setTimeout(r, 400));
-      await uqDriveAdd(c);
-      const st = document.getElementById('uq-drive-st');
-      if (st && st.classList.contains('is-bad')) uqBgBad.push(c + ' — ' + st.textContent.replace(/^Could not add [^:]+: /, ''));
-      else uqBgDone++;
+      const c = uqBg.shift(), key = uqBgKey(c);
+      try {
+        let result;
+        do {
+          step.say('Uniqueizer: downloading ' + c + '…');
+          while (uqDriveBusy) await new Promise(r => setTimeout(r, 400));
+          result = await uqDriveAdd(c, false, true);
+          if (result.status === 'deferred') {
+            step.say('Uniqueizer: waiting to add ' + c + ' after processing…');
+            while (typeof uqBusy !== 'undefined' && uqBusy) await new Promise(r => setTimeout(r, 400));
+          }
+        } while (result.status === 'busy' || result.status === 'deferred');
+        if (result.status === 'added') toast('Creative ' + c + ' added to the Uniqueizer', 'ok', 4000);
+        else if (result.status === 'duplicate') toast(c + ' is already in the Uniqueizer', 'ok', 2500);
+        else toast('Uniqueizer: ' + (result.message || ('Could not add ' + c)), 'error', 6000);
+      } catch (e) {
+        toast('Uniqueizer: could not add ' + c + ': ' + (e.message || e), 'error', 6000);
+      } finally { uqBgPending.delete(key); }
     }
-  } finally { uqBgRun = false; }
-  const total = uqFiles.length;
-  step.done(uqBgBad.length
-    ? 'Uniqueizer: added ' + uqBgDone + ', not added ' + uqBgBad.length + ': ' + uqBgBad.join('; ')
-    : 'Added ' + uqBgDone + ' to the Uniqueizer — ' + total + ' video(s) in its list. Open it from the menu to run.',
-    uqBgBad.length ? 'warn' : 'ok');
+  } finally { uqBgRun = false; step.done('', 'ok'); }
 };
-/* Кнопка в рядку: у режимі черги — тихо в список, інакше — як було. */
+/* Кнопка в списку ніколи не відкриває унікалізатор. */
 window.crUniqRow = function (ev, cid) {
-  if (typeof crQueueOnly !== 'undefined' && crQueueOnly) {
-    if (ev) { ev.stopPropagation(); ev.preventDefault(); }
-    return uqBgAdd([cid]);
-  }
-  crToUniq(ev, cid);
+  if (ev) { ev.stopPropagation(); ev.preventDefault(); }
+  return uqBgAdd([cid]);
 };
 /* Уся черга — одним кліком. */
 window.crQueueToUniq = function () {
