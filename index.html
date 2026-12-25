@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 25.12 18:58">
+  <meta name="build" content="build 25.12 21:15">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -6181,7 +6181,10 @@ input.ui-in[type="range"] { padding: 0; }
   font-family: ui-monospace, Menlo, monospace;
   transition: background .15s, border-color .15s;
 }
-.ask-tag:hover { background: var(--accent-soft); border-color: var(--accent-bd); }
+.ask-tag:hover, .ask-tag[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-bd); }
+.ask-tag[aria-pressed="true"] { color: var(--accent); }
+.ask-tagrow:has([data-multi]) { max-height: 108px; overflow-y: auto; }
+.ask-in[readonly] { opacity: .72; cursor: default; }
 
 .ask-in.is-area {
   resize: vertical; min-height: 64px; max-height: 50vh;
@@ -9574,6 +9577,9 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
 .acc-tag-add{width:20px;height:20px;border-radius:6px;border:1px dashed rgba(255,255,255,.2);background:none;color:var(--text-muted);font:800 12px Inter;cursor:pointer;line-height:1}
 .acc-tag-add:hover{color:#fff;border-color:#8b5cf6}
 .acc-files{justify-self:end;display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:8px;border:1px solid rgba(56,189,248,.35);background:rgba(56,189,248,.1);color:#9bdcff;font:800 10.5px Inter;cursor:pointer;white-space:nowrap}
+.acc-actions{display:flex;justify-content:flex-end;align-items:center;gap:5px;min-width:0}
+.acc-edit{display:inline-flex;align-items:center;justify-content:center;flex:0 0 24px;height:24px;border:1px solid var(--border);border-radius:7px;color:var(--text-muted);background:none;cursor:pointer}
+.acc-edit:hover,.acc-edit:focus-visible{color:var(--accent);border-color:var(--accent-bd);background:var(--accent-soft)}
 .acc-files small{font:800 10px Inter;color:#e9e2ff}
 .acc-files.is-none{border-color:rgba(255,255,255,.1);background:none;color:var(--text-muted)}
 .acc-files.is-wait{border:0;background:none;color:var(--text-muted)}
@@ -10067,7 +10073,7 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 25.12 18:58</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 25.12 21:15</div>
     </div>
   </aside>
 
@@ -20906,7 +20912,7 @@ window.toastBoxClose = function () {
 window.ask = function (opts) {
   const o = typeof opts === 'string' ? { body: opts } : (opts || {});
   const esc = v => String(v == null ? '' : v)
-    .replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
+    .replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   // Переноси рядків у тексті питання — це абзаци, а не випадковість:
   // у старих confirm() ними відділяли наслідок дії від самої дії.
   const para = t => String(t || '').split(/\n{2,}/)
@@ -20953,13 +20959,13 @@ window.ask = function (opts) {
     if (f.type === 'tags') return `<div class="ask-f is-full ask-tags">${lab}
       <div class="ask-tagrow">${(f.opts || []).map(v =>
         `<button type="button" class="ask-tag" data-v="${esc(v)}"
-           data-into="${esc(f.into || '')}">${esc(v)}</button>`).join('')}</div>${hint}</div>`;
+           data-into="${esc(f.into || '')}"${f.multi ? ' data-multi="1" aria-pressed="false"' : ''}>${esc(v)}</button>`).join('')}</div>${hint}</div>`;
     // Підказки з уже відомих значень: агента вписують той самий, що й
     // у решти кабінетів, і друкувати його щоразу наново — зайве.
     const dl = (f.list || []).length ? 'ask-dl-' + k : '';
     return `<label class="ask-f${f.full ? ' is-full' : ''}">${lab}
       <input class="ask-in${f.upper ? ' is-up' : ''}" data-k="${k}"
-        type="${f.type === 'number' ? 'number' : 'text'}" spellcheck="false" autocomplete="off"
+        type="${f.type === 'number' ? 'number' : 'text'}" spellcheck="false" autocomplete="off"${f.readonly ? ' readonly' : ''}
         ${dl ? `list="${dl}"` : ''} placeholder="${esc(f.placeholder || '')}"
         value="${esc(f.value == null ? '' : f.value)}">
       ${dl ? `<datalist id="${dl}">${f.list.map(v => `<option value="${esc(v)}">`).join('')}</datalist>` : ''}
@@ -20971,7 +20977,7 @@ window.ask = function (opts) {
     wrap.className = 'askwrap';
     wrap.innerHTML = `<div class="askbox${F.length > 2 ? ' is-wide' : ''}" role="dialog" aria-modal="true">
         ${o.title ? `<p class="ask-title">${esc(o.title)}</p>` : ''}
-        <div class="ask-body">${para(o.body)}</div>
+        ${o.body ? `<div class="ask-body">${para(o.body)}</div>` : ''}
         ${o.input ? `<input type="${o.input.secret ? 'password' : 'text'}"
             class="ask-in" spellcheck="false" autocomplete="off"
             placeholder="${esc(o.input.placeholder || '')}"
@@ -21036,15 +21042,34 @@ window.ask = function (opts) {
       else if (e.key === 'Enter' && e.target && e.target.tagName === 'TEXTAREA') {
         if (e.ctrlKey || e.metaKey) { e.preventDefault(); take(); }
       }
+      else if (e.key === 'Enter' && e.target?.matches('.ask-tag')) { e.preventDefault(); e.target.click(); }
       else if (e.key === 'Enter') { e.preventDefault(); take(); }
     };
 
     /* Клік по тегу править ЧУЖЕ поле, тож ловимо його на вікні: кнопок
        може бути скільки завгодно, а слухач лишається один. */
+    // Multi-select suggestions append/remove comma-separated tags instead
+    // of the existing single bracketed supplier mode.
+    const tagValues = el => String(el.value || '').split(',').map(t => t.trim().replace(/^#+/, '')).filter(Boolean);
+    const multiButtons = [...wrap.querySelectorAll('.ask-tag[data-multi]')];
+    const syncTags = () => multiButtons.forEach(btn => {
+      const el = wrap.querySelector(`[data-k="${btn.dataset.into}"]`);
+      btn.setAttribute('aria-pressed', String(!!el && tagValues(el).includes(btn.dataset.v)));
+    });
+    if (multiButtons.length) wrap.addEventListener('input', syncTags);
+    syncTags();
     wrap.querySelectorAll('.ask-tag').forEach(btn => {
       btn.onclick = () => {
         const el = wrap.querySelector(`[data-k="${btn.dataset.into}"]`);
         if (!el) return;
+        if (btn.dataset.multi) {
+          const tags = tagValues(el);
+          el.value = (tags.includes(btn.dataset.v) ? tags.filter(t => t !== btn.dataset.v)
+            : tags.concat(btn.dataset.v)).join(', ');
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.focus();
+          return;
+        }
         const tag = '[' + btn.dataset.v + ']';
         // Дужки в кінці — те саме місце, куди тег і ставлять.
         const base = String(el.value || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim();
@@ -21083,7 +21108,7 @@ window.ask = function (opts) {
       catch (e) { console.warn('ask onOpen:', e); }
     }
     // Є поле — курсор туди: інакше перше, що робить людина, це клік у нього.
-    (wrap.querySelector('.ask-in') || wrap.querySelector('.ask-yes')).focus();
+    (wrap.querySelector('.ask-in:not([readonly])') || wrap.querySelector('.ask-yes')).focus();
   });
 };
 
@@ -29293,7 +29318,7 @@ function accKyivOffset() {
   return 2;
 }
 
-async function accAdd() {
+async function accAccountForm(existing = null) {
   if (typeof ask !== 'function') {
     alert('Додати кабінет можна в Settings → Cabinets.');
     return;
@@ -29314,27 +29339,35 @@ async function accAdd() {
   const agents = [...new Set(accRows.map(r => String(r.provider_name || '').trim())
     .filter(Boolean))].filter(a => !hidden.has(a.toLowerCase()))
     .sort((a, b) => a.localeCompare(b, 'uk'));
-  const v = await ask({
-    title: 'Додати кабінет',
-    body: 'Ляже в команду ' + (currentTeam || '—').toUpperCase()
-        + '. Status — активний, змінити можна тут же в рядку.',
-    ok: 'Додати', cancel: 'Cancel',
+  const available = [...new Set(accRows.flatMap(r => Array.isArray(r.tags) ? r.tags : []))]
+    .filter(Boolean).sort((a, b) => a.localeCompare(b, 'uk'));
+  return ask({
+    title: existing ? 'Edit account' : 'Додати кабінет',
+    ok: existing ? 'Save' : 'Додати', cancel: 'Cancel',
     fields: [
       { key: 'acc', label: 'Account ID', need: true, full: true,
-        placeholder: 'напр. 1234567890123456' },
+        placeholder: 'напр. 1234567890123456', value: existing?.account_id || '', readonly: !!existing },
       /* «по дефолту хочеться щоб таймзона ставилась така як в kiev».
          Зсув рахуємо на сьогодні: узимку +2, улітку +3 — вписане
          назавжди число було б неправильним пів року. */
-      { key: 'tz', label: 'TZ', type: 'number', placeholder: '-8, 0, 3', value: accKyivOffset() },
-      { key: 'agent', label: 'Agent', list: agents, placeholder: 'агенція або порожньо' },
-      { key: 'browser', label: 'Browser', full: true, list: [...new Set(accRows
+      { key: 'tz', label: 'TZ', type: 'number', placeholder: '-8, 0, 3', value: existing ? (existing.timezone ?? '') : accKyivOffset() },
+      { key: 'agent', label: 'Agent', list: agents, placeholder: 'агенція або порожньо', value: existing?.provider_name || '' },
+      { key: 'browser', label: 'Browser', list: [...new Set(accRows
           .map(r => String(r.profile || '').trim()).filter(Boolean))].sort(),
-        placeholder: 'де цей кабінет лежить, напр. AdsPower 12',
-        hint: 'Facebook про це не знає нічого, а без цього кабінет шукають, відкриваючи профілі по черзі.' }
+        placeholder: 'AdsPower 12', value: existing?.profile || '' },
+      { key: 'tags', label: 'Tags', placeholder: 'warm, KG, BM-farm', value: (existing?.tags || []).join(', ') },
+      ...(available.length ? [{ key: 'tag-options', type: 'tags', label: 'Available tags', into: 'tags', multi: true, opts: available }] : [])
     ]
   });
-  if (!v) return;
+}
+function accAccountTags(value) {
+  return [...new Set(String(value || '').split(',').map(t =>
+    t.trim().replace(/^#+/, '').replace(/\s+/g, '-').slice(0, 32)).filter(Boolean))];
+}
 
+async function accAdd() {
+  const v = await accAccountForm();
+  if (!v) return;
   const acc = String(v.acc || '').trim();
   /* Той самий id уже в списку — це не новий кабінет, а друга його
      копія: статуси й нотатки розійдуться по двох рядках, і який із
@@ -29356,6 +29389,8 @@ async function accAdd() {
   // вдаємо, що записали: про це скаже тост після збереження.
   const hasProfile = !accRows.length || 'profile' in accRows[0];
   if (browser && hasProfile) row.profile = browser;
+  const tags = accAccountTags(v.tags);
+  if (tags.length) row.tags = tags;
 
   const { data, error } = await sb.from('accounts_mapping').insert([row]).select();
   if (error) {
@@ -29375,6 +29410,47 @@ async function accAdd() {
   } else {
     toast('Account ' + acc + ' додано', 'ok');
   }
+}
+
+// Account ID is the key used by reports, files and FB LIVE. Keep it
+// read-only; editing metadata must not detach an existing account's history.
+async function accEdit(id) {
+  const row = accRows.find(r => String(r.id) === String(id));
+  if (!row) return;
+  const team = currentTeam;
+  const v = await accAccountForm(row);
+  if (!v || team !== currentTeam) return;
+  const tz = String(v.tz ?? '').trim();
+  const patch = {
+    provider_name: String(v.agent || '').trim() || null,
+    timezone: tz === '' ? null : parseInt(tz, 10)
+  };
+  const profile = String(v.browser || '').trim();
+  if ('profile' in row || profile) patch.profile = profile || null;
+  const tags = accAccountTags(v.tags);
+  if ('tags' in row || tags.length) patch.tags = tags;
+  try {
+    const { error } = await sb.from('accounts_mapping').update(patch).eq('id', row.id);
+    if (error) throw error;
+  } catch (e) {
+    toast('Could not save: ' + (e.message || e.code || e), 'error', 10000);
+    return;
+  }
+  if (team !== currentTeam) return;
+  Object.assign(row, patch);
+  const current = accRows.find(r => String(r.id) === String(id));
+  if (current && current !== row) Object.assign(current, patch);
+  renderAccountsModal();
+  if (typeof cabRows !== 'undefined') {
+    const twin = cabRows.find(r => String(r.id) === String(id));
+    if (twin) {
+      Object.assign(twin, patch);
+      if (typeof cabRender === 'function') {
+        try { cabRender(); } catch (e) { console.warn('FB LIVE refresh:', e); }
+      }
+    }
+  }
+  toast('Account ' + row.account_id + ' saved', 'ok');
 }
 
 function renderAccountsModal() {
@@ -48882,7 +48958,7 @@ window.accTagsMini = function (tags) {
 };
 
 const accAllTags = () => {
-  const n = {};
+  const n = Object.create(null);
   (typeof accRows !== 'undefined' ? accRows : []).forEach(r => (r.tags || []).forEach(t => { n[t] = (n[t] || 0) + 1; }));
   return Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 };
@@ -48996,7 +49072,7 @@ function accStatBar(sum) {
 }
 
 /* ── доповнюємо готове вікно ── */
-const ACC_COLS = 'grid-template-columns: minmax(140px,1.2fr) minmax(80px,.9fr) minmax(60px,.7fr) 40px 84px 64px 108px minmax(100px,1fr) minmax(130px,1.3fr) 96px;';
+const ACC_COLS = 'grid-template-columns: minmax(140px,1.2fr) minmax(80px,.9fr) minmax(60px,.7fr) 40px 84px 64px 108px minmax(100px,1fr) minmax(130px,1.3fr) 128px;';
 function accDecorate() {
   const body = document.getElementById('accounts-modal-body'); if (!body) return;
   const head = body.querySelector(':scope > div:first-child');
@@ -49026,14 +49102,18 @@ function accDecorate() {
     }
     const tags = row.tags || [];
     el.insertAdjacentHTML('beforeend', `<div class="acc-tags">${tags.map(t => accTagChip(t,
-        ` title="Клік — прибрати мітку" onclick="accTagDrop('${row.id}', decodeURIComponent('${encodeURIComponent(t)}'))"`)).join('')}
+        ` title="Клік — прибрати мітку" onclick="accTagDrop('${row.id}', decodeURIComponent('${encodeURIComponent(t).replace(/'/g, '%27')}'))"`)).join('')}
       <button type="button" class="acc-tag-add" onclick="accTagAdd('${row.id}')" title="Додати мітку">+</button></div>`);
     const fl = accFiles ? (accFiles[acc] || []) : null;
     const per = fl && fl.find(f => f.per != null);
-    el.insertAdjacentHTML('beforeend', fl === null ? '<span class="acc-files is-wait">…</span>'
+    const filesButton = fl === null ? '<span class="acc-files is-wait">…</span>'
       : `<button type="button" class="acc-files${fl.length ? '' : ' is-none'}" onclick="accFilesOpen('${acc}')"
           title="${fl.length ? accTEsc(fl.map(f => f.title).join('\n')) + (per ? '\nЦіна кабінета з файла: $' + per.per.toFixed(2) : '') : 'Файлів з цим кабінетом немає — відкрити Files'}">
-          Files${fl.length ? ' · ' + fl.length : ''}${per ? `<small>$${per.per.toFixed(2)}</small>` : ''}</button>`);
+          Files${fl.length ? ' · ' + fl.length : ''}${per ? `<small>$${per.per.toFixed(2)}</small>` : ''}</button>`;
+    el.insertAdjacentHTML('beforeend', `<div class="acc-actions">${filesButton}
+      <button type="button" class="acc-edit" title="Edit account" aria-label="Edit account" data-id="${accTEsc(row.id)}" onclick="accEdit(this.dataset.id)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 5 5-12 12-6 1 1-6L16 3Z"/><path d="m14 5 5 5"/></svg>
+      </button></div>`);
   });
   // мітки над списком: клік — фільтр
   const sum = document.getElementById('acc-summary');
@@ -49042,7 +49122,7 @@ function accDecorate() {
     sum.querySelector('.acc-tagbar')?.remove();
     const all = accAllTags();
     if (all.length) sum.insertAdjacentHTML('beforeend', `<div class="acc-tagbar">${all.map(([t, n]) =>
-      accTagChip(t + ' ' + n, ` class="acc-tag${accTagFilt === t ? ' is-on' : ''}" onclick="accTagPick(decodeURIComponent('${encodeURIComponent(t)}'))" title="Показати лише з цією міткою"`)
+      accTagChip(t + ' ' + n, ` class="acc-tag${accTagFilt === t ? ' is-on' : ''}" onclick="accTagPick(decodeURIComponent('${encodeURIComponent(t).replace(/'/g, '%27')}'))" title="Показати лише з цією міткою"`)
         .replace('class="acc-tag" ', '')).join('')}${accTagFilt ? '<button type="button" class="acc-tag-clear" onclick="accTagPick(\'\')">× усі</button>' : ''}</div>`);
   }
 }

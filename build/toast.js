@@ -224,7 +224,7 @@ window.toastBoxClose = function () {
 window.ask = function (opts) {
   const o = typeof opts === 'string' ? { body: opts } : (opts || {});
   const esc = v => String(v == null ? '' : v)
-    .replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
+    .replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   // Переноси рядків у тексті питання — це абзаци, а не випадковість:
   // у старих confirm() ними відділяли наслідок дії від самої дії.
   const para = t => String(t || '').split(/\n{2,}/)
@@ -271,13 +271,13 @@ window.ask = function (opts) {
     if (f.type === 'tags') return `<div class="ask-f is-full ask-tags">${lab}
       <div class="ask-tagrow">${(f.opts || []).map(v =>
         `<button type="button" class="ask-tag" data-v="${esc(v)}"
-           data-into="${esc(f.into || '')}">${esc(v)}</button>`).join('')}</div>${hint}</div>`;
+           data-into="${esc(f.into || '')}"${f.multi ? ' data-multi="1" aria-pressed="false"' : ''}>${esc(v)}</button>`).join('')}</div>${hint}</div>`;
     // Підказки з уже відомих значень: агента вписують той самий, що й
     // у решти кабінетів, і друкувати його щоразу наново — зайве.
     const dl = (f.list || []).length ? 'ask-dl-' + k : '';
     return `<label class="ask-f${f.full ? ' is-full' : ''}">${lab}
       <input class="ask-in${f.upper ? ' is-up' : ''}" data-k="${k}"
-        type="${f.type === 'number' ? 'number' : 'text'}" spellcheck="false" autocomplete="off"
+        type="${f.type === 'number' ? 'number' : 'text'}" spellcheck="false" autocomplete="off"${f.readonly ? ' readonly' : ''}
         ${dl ? `list="${dl}"` : ''} placeholder="${esc(f.placeholder || '')}"
         value="${esc(f.value == null ? '' : f.value)}">
       ${dl ? `<datalist id="${dl}">${f.list.map(v => `<option value="${esc(v)}">`).join('')}</datalist>` : ''}
@@ -289,7 +289,7 @@ window.ask = function (opts) {
     wrap.className = 'askwrap';
     wrap.innerHTML = `<div class="askbox${F.length > 2 ? ' is-wide' : ''}" role="dialog" aria-modal="true">
         ${o.title ? `<p class="ask-title">${esc(o.title)}</p>` : ''}
-        <div class="ask-body">${para(o.body)}</div>
+        ${o.body ? `<div class="ask-body">${para(o.body)}</div>` : ''}
         ${o.input ? `<input type="${o.input.secret ? 'password' : 'text'}"
             class="ask-in" spellcheck="false" autocomplete="off"
             placeholder="${esc(o.input.placeholder || '')}"
@@ -354,15 +354,34 @@ window.ask = function (opts) {
       else if (e.key === 'Enter' && e.target && e.target.tagName === 'TEXTAREA') {
         if (e.ctrlKey || e.metaKey) { e.preventDefault(); take(); }
       }
+      else if (e.key === 'Enter' && e.target?.matches('.ask-tag')) { e.preventDefault(); e.target.click(); }
       else if (e.key === 'Enter') { e.preventDefault(); take(); }
     };
 
     /* Клік по тегу править ЧУЖЕ поле, тож ловимо його на вікні: кнопок
        може бути скільки завгодно, а слухач лишається один. */
+    // Multi-select suggestions append/remove comma-separated tags instead
+    // of the existing single bracketed supplier mode.
+    const tagValues = el => String(el.value || '').split(',').map(t => t.trim().replace(/^#+/, '')).filter(Boolean);
+    const multiButtons = [...wrap.querySelectorAll('.ask-tag[data-multi]')];
+    const syncTags = () => multiButtons.forEach(btn => {
+      const el = wrap.querySelector(`[data-k="${btn.dataset.into}"]`);
+      btn.setAttribute('aria-pressed', String(!!el && tagValues(el).includes(btn.dataset.v)));
+    });
+    if (multiButtons.length) wrap.addEventListener('input', syncTags);
+    syncTags();
     wrap.querySelectorAll('.ask-tag').forEach(btn => {
       btn.onclick = () => {
         const el = wrap.querySelector(`[data-k="${btn.dataset.into}"]`);
         if (!el) return;
+        if (btn.dataset.multi) {
+          const tags = tagValues(el);
+          el.value = (tags.includes(btn.dataset.v) ? tags.filter(t => t !== btn.dataset.v)
+            : tags.concat(btn.dataset.v)).join(', ');
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.focus();
+          return;
+        }
         const tag = '[' + btn.dataset.v + ']';
         // Дужки в кінці — те саме місце, куди тег і ставлять.
         const base = String(el.value || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim();
@@ -401,7 +420,7 @@ window.ask = function (opts) {
       catch (e) { console.warn('ask onOpen:', e); }
     }
     // Є поле — курсор туди: інакше перше, що робить людина, це клік у нього.
-    (wrap.querySelector('.ask-in') || wrap.querySelector('.ask-yes')).focus();
+    (wrap.querySelector('.ask-in:not([readonly])') || wrap.querySelector('.ask-yes')).focus();
   });
 };
 
