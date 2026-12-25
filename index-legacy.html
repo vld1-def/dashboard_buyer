@@ -16238,7 +16238,7 @@ function accKyivOffset() {
   return 2;
 }
 
-async function accAdd() {
+async function accAccountForm(existing = null) {
   if (typeof ask !== 'function') {
     alert('Додати кабінет можна в Settings → Cabinets.');
     return;
@@ -16259,27 +16259,35 @@ async function accAdd() {
   const agents = [...new Set(accRows.map(r => String(r.provider_name || '').trim())
     .filter(Boolean))].filter(a => !hidden.has(a.toLowerCase()))
     .sort((a, b) => a.localeCompare(b, 'uk'));
-  const v = await ask({
-    title: 'Додати кабінет',
-    body: 'Ляже в команду ' + (currentTeam || '—').toUpperCase()
-        + '. Статус — активний, змінити можна тут же в рядку.',
-    ok: 'Додати', cancel: 'Скасувати',
+  const available = [...new Set(accRows.flatMap(r => Array.isArray(r.tags) ? r.tags : []))]
+    .filter(Boolean).sort((a, b) => a.localeCompare(b, 'uk'));
+  return ask({
+    title: existing ? 'Edit account' : 'Додати кабінет',
+    ok: existing ? 'Save' : 'Додати', cancel: 'Скасувати',
     fields: [
       { key: 'acc', label: 'Account ID', need: true, full: true,
-        placeholder: 'напр. 1234567890123456' },
+        placeholder: 'напр. 1234567890123456', value: existing?.account_id || '', readonly: !!existing },
       /* «по дефолту хочеться щоб таймзона ставилась така як в kiev».
          Зсув рахуємо на сьогодні: узимку +2, улітку +3 — вписане
          назавжди число було б неправильним пів року. */
-      { key: 'tz', label: 'TZ', type: 'number', placeholder: '-8, 0, 3', value: accKyivOffset() },
-      { key: 'agent', label: 'Agent', list: agents, placeholder: 'агенція або порожньо' },
-      { key: 'browser', label: 'Browser', full: true, list: [...new Set(accRows
+      { key: 'tz', label: 'TZ', type: 'number', placeholder: '-8, 0, 3', value: existing ? (existing.timezone ?? '') : accKyivOffset() },
+      { key: 'agent', label: 'Agent', list: agents, placeholder: 'агенція або порожньо', value: existing?.provider_name || '' },
+      { key: 'browser', label: 'Browser', list: [...new Set(accRows
           .map(r => String(r.profile || '').trim()).filter(Boolean))].sort(),
-        placeholder: 'де цей кабінет лежить, напр. AdsPower 12',
-        hint: 'Facebook про це не знає нічого, а без цього кабінет шукають, відкриваючи профілі по черзі.' }
+        placeholder: 'AdsPower 12', value: existing?.profile || '' },
+      { key: 'tags', label: 'Tags', placeholder: 'warm, KG, BM-farm', value: (existing?.tags || []).join(', ') },
+      ...(available.length ? [{ key: 'tag-options', type: 'tags', label: 'Available tags', into: 'tags', multi: true, opts: available }] : [])
     ]
   });
-  if (!v) return;
+}
+function accAccountTags(value) {
+  return [...new Set(String(value || '').split(',').map(t =>
+    t.trim().replace(/^#+/, '').replace(/\s+/g, '-').slice(0, 32)).filter(Boolean))];
+}
 
+async function accAdd() {
+  const v = await accAccountForm();
+  if (!v) return;
   const acc = String(v.acc || '').trim();
   /* Той самий id уже в списку — це не новий кабінет, а друга його
      копія: статуси й нотатки розійдуться по двох рядках, і який із
@@ -16301,6 +16309,8 @@ async function accAdd() {
   // вдаємо, що записали: про це скаже тост після збереження.
   const hasProfile = !accRows.length || 'profile' in accRows[0];
   if (browser && hasProfile) row.profile = browser;
+  const tags = accAccountTags(v.tags);
+  if (tags.length) row.tags = tags;
 
   const { data, error } = await sb.from('accounts_mapping').insert([row]).select();
   if (error) {
@@ -16320,6 +16330,47 @@ async function accAdd() {
   } else {
     toast('Кабінет ' + acc + ' додано', 'ok');
   }
+}
+
+// Account ID is the key used by reports, files and FB LIVE. Keep it
+// read-only; editing metadata must not detach an existing account's history.
+async function accEdit(id) {
+  const row = accRows.find(r => String(r.id) === String(id));
+  if (!row) return;
+  const team = currentTeam;
+  const v = await accAccountForm(row);
+  if (!v || team !== currentTeam) return;
+  const tz = String(v.tz ?? '').trim();
+  const patch = {
+    provider_name: String(v.agent || '').trim() || null,
+    timezone: tz === '' ? null : parseInt(tz, 10)
+  };
+  const profile = String(v.browser || '').trim();
+  if ('profile' in row || profile) patch.profile = profile || null;
+  const tags = accAccountTags(v.tags);
+  if ('tags' in row || tags.length) patch.tags = tags;
+  try {
+    const { error } = await sb.from('accounts_mapping').update(patch).eq('id', row.id);
+    if (error) throw error;
+  } catch (e) {
+    toast('Could not save: ' + (e.message || e.code || e), 'error', 10000);
+    return;
+  }
+  if (team !== currentTeam) return;
+  Object.assign(row, patch);
+  const current = accRows.find(r => String(r.id) === String(id));
+  if (current && current !== row) Object.assign(current, patch);
+  renderAccountsModal();
+  if (typeof cabRows !== 'undefined') {
+    const twin = cabRows.find(r => String(r.id) === String(id));
+    if (twin) {
+      Object.assign(twin, patch);
+      if (typeof cabRender === 'function') {
+        try { cabRender(); } catch (e) { console.warn('FB LIVE refresh:', e); }
+      }
+    }
+  }
+  toast('Account ' + row.account_id + ' saved', 'ok');
 }
 
 function renderAccountsModal() {

@@ -38,7 +38,7 @@ window.accTagsMini = function (tags) {
 };
 
 const accAllTags = () => {
-  const n = {};
+  const n = Object.create(null);
   (typeof accRows !== 'undefined' ? accRows : []).forEach(r => (r.tags || []).forEach(t => { n[t] = (n[t] || 0) + 1; }));
   return Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 };
@@ -152,7 +152,7 @@ function accStatBar(sum) {
 }
 
 /* ── доповнюємо готове вікно ── */
-const ACC_COLS = 'grid-template-columns: minmax(140px,1.2fr) minmax(80px,.9fr) minmax(60px,.7fr) 40px 84px 64px 108px minmax(100px,1fr) minmax(130px,1.3fr) 96px;';
+const ACC_COLS = 'grid-template-columns: minmax(140px,1.2fr) minmax(80px,.9fr) minmax(60px,.7fr) 40px 84px 64px 108px minmax(100px,1fr) minmax(130px,1.3fr) 128px;';
 function accDecorate() {
   const body = document.getElementById('accounts-modal-body'); if (!body) return;
   const head = body.querySelector(':scope > div:first-child');
@@ -182,14 +182,18 @@ function accDecorate() {
     }
     const tags = row.tags || [];
     el.insertAdjacentHTML('beforeend', `<div class="acc-tags">${tags.map(t => accTagChip(t,
-        ` title="Клік — прибрати мітку" onclick="accTagDrop('${row.id}', decodeURIComponent('${encodeURIComponent(t)}'))"`)).join('')}
+        ` title="Клік — прибрати мітку" onclick="accTagDrop('${row.id}', decodeURIComponent('${encodeURIComponent(t).replace(/'/g, '%27')}'))"`)).join('')}
       <button type="button" class="acc-tag-add" onclick="accTagAdd('${row.id}')" title="Додати мітку">+</button></div>`);
     const fl = accFiles ? (accFiles[acc] || []) : null;
     const per = fl && fl.find(f => f.per != null);
-    el.insertAdjacentHTML('beforeend', fl === null ? '<span class="acc-files is-wait">…</span>'
+    const filesButton = fl === null ? '<span class="acc-files is-wait">…</span>'
       : `<button type="button" class="acc-files${fl.length ? '' : ' is-none'}" onclick="accFilesOpen('${acc}')"
           title="${fl.length ? accTEsc(fl.map(f => f.title).join('\n')) + (per ? '\nЦіна кабінета з файла: $' + per.per.toFixed(2) : '') : 'Файлів з цим кабінетом немає — відкрити Files'}">
-          Files${fl.length ? ' · ' + fl.length : ''}${per ? `<small>$${per.per.toFixed(2)}</small>` : ''}</button>`);
+          Files${fl.length ? ' · ' + fl.length : ''}${per ? `<small>$${per.per.toFixed(2)}</small>` : ''}</button>`;
+    el.insertAdjacentHTML('beforeend', `<div class="acc-actions">${filesButton}
+      <button type="button" class="acc-edit" title="Edit account" aria-label="Edit account" data-id="${accTEsc(row.id)}" onclick="accEdit(this.dataset.id)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 5 5-12 12-6 1 1-6L16 3Z"/><path d="m14 5 5 5"/></svg>
+      </button></div>`);
   });
   // мітки над списком: клік — фільтр
   const sum = document.getElementById('acc-summary');
@@ -198,7 +202,7 @@ function accDecorate() {
     sum.querySelector('.acc-tagbar')?.remove();
     const all = accAllTags();
     if (all.length) sum.insertAdjacentHTML('beforeend', `<div class="acc-tagbar">${all.map(([t, n]) =>
-      accTagChip(t + ' ' + n, ` class="acc-tag${accTagFilt === t ? ' is-on' : ''}" onclick="accTagPick(decodeURIComponent('${encodeURIComponent(t)}'))" title="Показати лише з цією міткою"`)
+      accTagChip(t + ' ' + n, ` class="acc-tag${accTagFilt === t ? ' is-on' : ''}" onclick="accTagPick(decodeURIComponent('${encodeURIComponent(t).replace(/'/g, '%27')}'))" title="Показати лише з цією міткою"`)
         .replace('class="acc-tag" ', '')).join('')}${accTagFilt ? '<button type="button" class="acc-tag-clear" onclick="accTagPick(\'\')">× усі</button>' : ''}</div>`);
   }
 }

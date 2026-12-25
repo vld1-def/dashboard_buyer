@@ -73,7 +73,7 @@ await page.evaluate(() => {
   accHasStatusCol = true;
   accRows = [
     { id: 1, account_id: '555', provider_name: 'AgentX', profile: 'AdsPower 1',
-      timezone: 3, status: 'active', created_at: '2026-10-02T00:00:00Z' },
+      timezone: 3, status: 'active', tags: ['warm', 'KG'], created_at: '2026-10-02T00:00:00Z' },
     { id: 2, account_id: '556', provider_name: 'AgentY', profile: '',
       timezone: 0, status: 'active', created_at: '2026-09-11T00:00:00Z' }
   ];
@@ -94,12 +94,30 @@ await page.evaluate(() => { window.__p = accAdd(); });
 await page.waitForTimeout(80);
 const hints = await page.evaluate(() => ({
   agents: [...document.querySelectorAll('#ask-dl-agent option')].map(o => o.value),
-  keys: [...document.querySelectorAll('.askwrap [data-k]')].map(e => e.dataset.k)
+  keys: [...document.querySelectorAll('.askwrap [data-k]')].map(e => e.dataset.k),
+  available: [...document.querySelectorAll('.askwrap .ask-tag[data-multi]')].map(e => e.dataset.v),
+  sameRow: document.querySelector('.askwrap [data-k="browser"]').getBoundingClientRect().top ===
+    document.querySelector('.askwrap [data-k="tags"]').getBoundingClientRect().top,
+  noBody: !document.querySelector('.askwrap .ask-body'),
+  noHint: !document.querySelector('.askwrap .ask-f-hint')
 }));
 ok('у вікні ті самі поля, що й у формі Link Cabinet',
-  JSON.stringify(hints.keys) === JSON.stringify(['acc', 'tz', 'agent', 'browser']), hints.keys);
+  JSON.stringify(hints.keys) === JSON.stringify(['acc', 'tz', 'agent', 'browser', 'tags']), hints.keys);
 ok('агента підказують уже відомі', JSON.stringify(hints.agents) === JSON.stringify(['AgentX', 'AgentY']), hints.agents);
 
+ok('Browser and Tags on same row, no redundant text', hints.sameRow && hints.noBody && hints.noHint, hints);
+ok('Available tags below the form', hints.available.includes('warm') && hints.available.includes('KG'), hints);
+const picked = await page.evaluate(() => {
+  const w = document.querySelector('.askwrap');
+  const a = [...w.querySelectorAll('.ask-tag')].find(b => b.dataset.v === 'warm');
+  const b = [...w.querySelectorAll('.ask-tag')].find(b => b.dataset.v === 'KG');
+  a.click(); b.click(); a.click(); a.click();
+  const t = w.querySelector('[data-k="tags"]');
+  t.value += ', #new tag, KG';
+  t.dispatchEvent(new Event('input', { bubbles: true }));
+  return { tags: t.value, selected: a.getAttribute('aria-pressed') === 'true' && b.getAttribute('aria-pressed') === 'true' };
+});
+ok('Click toggles tags and retains multi-selection', picked.selected && picked.tags.includes('KG, warm'), picked);
 await fill({ acc: ' 777 ', tz: '-8', agent: 'AgentZ', browser: 'AdsPower 12' });
 await page.evaluate(() => window.__p);
 const ins = await page.evaluate(() => ({ ins: window.__ins, rows: accRows.length,
@@ -107,11 +125,53 @@ const ins = await page.evaluate(() => ({ ins: window.__ins, rows: accRows.length
 ok('пишемо в accounts_mapping', ins.ins.length === 1 && ins.ins[0][0] === 'accounts_mapping', ins.ins);
 ok('рядок той самий, що й у формі: id, агент, пояс, браузер, команда',
   JSON.stringify(ins.ins[0][1]) === JSON.stringify({ account_id: '777', provider_name: 'AgentZ',
-    timezone: -8, team_name: 'TEAM', profile: 'AdsPower 12' }), ins.ins[0][1]);
+    timezone: -8, team_name: 'TEAM', profile: 'AdsPower 12', tags: ['KG', 'warm', 'new-tag'] }), ins.ins[0][1]);
 ok('у памʼяті лишається рядок бази — з id і датою',
   ins.got.id === 7 && ins.got.created_at === '2026-10-20T06:00:00Z', ins.got);
 ok('новий кабінет видно в таблиці відразу',
   await page.evaluate(() => document.getElementById('accounts-modal-body').textContent.includes('777')));
+
+/* Edit beside Files; retain IDs, status and note, update FB LIVE cache. */
+await page.evaluate(() => {
+  window.__edits = [];
+  cabRows = [{ ...accRows.find(r => r.id === 7) }];
+  sb.from = t => ({
+    update: patch => ({ eq: async (k, id) => {
+      window.__edits.push({ t, id, patch });
+      return { error: null };
+    } }),
+    insert: rows => ({ select: async () => {
+      window.__ins.push([t, rows[0]]);
+      return { data: rows, error: null };
+    } })
+  });
+  const pencil = document.querySelector('.acc-edit[data-id="7"]');
+  if (pencil) pencil.click();
+});
+await page.waitForTimeout(80);
+const edit = await page.evaluate(() => {
+  const w = document.querySelector('.askwrap');
+  return w && { id: w.querySelector('[data-k="acc"]').value,
+    readonly: w.querySelector('[data-k="acc"]').readOnly,
+    browser: w.querySelector('[data-k="browser"]').value,
+    tags: w.querySelector('[data-k="tags"]').value,
+    besideFiles: !!document.querySelector('.acc-edit[data-id="7"]').parentElement.querySelector('.acc-files') };
+});
+ok('Pencil beside Files opens prefilled edit', edit && edit.id === '777' && edit.readonly && edit.browser === 'AdsPower 12' && edit.tags.includes('new-tag') && edit.besideFiles, edit);
+await fill({ tz: '0', browser: '', agent: 'AgentX', tags: 'warm, #fresh, fresh' });
+await page.waitForTimeout(80);
+const savedEdit = await page.evaluate(() => ({ edit: window.__edits[0],
+  row: accRows.find(r => r.id === 7), live: cabRows.find(r => r.id === 7) }));
+ok('Edit updates only metadata, keeps Account ID and synchronizes cache',
+  savedEdit.edit?.id === 7 && savedEdit.row.account_id === '777' &&
+  savedEdit.row.timezone === 0 && savedEdit.row.profile === null &&
+  savedEdit.row.provider_name === 'AgentX' && savedEdit.row.tags.join() === 'warm,fresh' &&
+  savedEdit.live.tags.join() === 'warm,fresh' && !('account_id' in savedEdit.edit.patch), savedEdit);
+await page.evaluate(() => { window.__p = accEdit(7); });
+await page.waitForTimeout(80);
+await page.evaluate(() => document.querySelector('.askwrap .ask-no').click());
+await page.evaluate(() => window.__p);
+ok('Cancel edit writes nothing', await page.evaluate(() => window.__edits.length === 1));
 
 /* Той самий id двічі — це не новий кабінет, а друга копія: статуси й
    нотатки розійшлись би по двох рядках. */
