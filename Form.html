@@ -38,6 +38,10 @@
       color: #F9A8D4; font-size: 9px; font-weight: 900;
       text-transform: uppercase; letter-spacing: .08em; cursor: help;
     }
+    .ds-source-file {
+      display: block; margin-top: 3px; max-width: 240px;
+      color: #94a3b8; font-size: 11px; font-weight: 500; overflow-wrap: anywhere;
+    }
     .ds-nokt {
       display: block; margin-top: 2px; width: fit-content;
       padding: 1px 5px; border-radius: 6px;
@@ -4449,7 +4453,8 @@ function handleCSV(e, type) {
     const keys = Object.keys(keywords);
     const synthMap = {}; keys.forEach((k, i) => synthMap[k] = i);
     synthMap.cur = keys.length;               // валюта файлу — окремою колонкою
-    const combined = [keys.concat('cur')];     // службовий перший рядок
+    synthMap.sourceFile = keys.length + 1;     // тільки для превʼю
+    const combined = [keys.concat('cur', 'sourceFile')];     // службовий перший рядок
     const okNames = [], badNames = [];
 
     // Спершу розбираємо всі файли, ще нічого не записуючи: треба знати,
@@ -4494,7 +4499,7 @@ function handleCSV(e, type) {
       for (let i = 1; i < lines.length; i++) {
         combined.push(keys.map(k =>
           map[k] >= 0 ? (lines[i][map[k]] ?? '') : (fill[k] ?? '')
-        ).concat(cur));
+        ).concat(cur, name));
       }
       const added = Object.keys(fill);
       okNames.push(name + (cur !== 'USD' ? ` · ${cur}` : '') +
@@ -4506,8 +4511,8 @@ function handleCSV(e, type) {
       lastFbParse = { map: synthMap, lines: combined };
       const nameEl = document.getElementById('fb-file-name');
       if (nameEl) {
-        nameEl.innerHTML = okNames.map(n => '✓ ' + n).join('<br>') +
-          (badNames.length ? '<br><span class="text-rose-400">✕ ' + badNames.join('<br>✕ ') + '</span>' : '');
+        nameEl.innerHTML = okNames.map(n => '✓ ' + dsPreviewEscape(n)).join('<br>') +
+          (badNames.length ? '<br><span class="text-rose-400">✕ ' + badNames.map(dsPreviewEscape).join('<br>✕ ') + '</span>' : '');
         nameEl.classList.remove('hidden');
       }
       showStatus(`Files: ${okNames.length}, rows: ${combined.length - 1}`);
@@ -4544,6 +4549,21 @@ async function fxRate(cur, date) {
     FX_CACHE[key] = rate; fxSave();
     return rate;
   } catch (e) { return null; }
+}
+
+// Назви файлів — лише метадані превʼю, не частина ID чи запису в БД.
+function dsPreviewEscape(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+function dsTrackSource(row, name) {
+  if (!name) return;
+  const files = row._sourceFiles || (row._sourceFiles = []);
+  if (!files.includes(name)) files.push(name);
+}
+function dsAccountPreview(row) {
+  return dsPreviewEscape(row.acc) + (row._sourceFiles || []).map(name =>
+    `<span class="ds-source-file" title="${dsPreviewEscape(name)}">${dsPreviewEscape(name)}</span>`
+  ).join('');
 }
 
 async function processCampaignData(map, lines) {
@@ -4659,6 +4679,7 @@ async function processCampaignData(map, lines) {
     if (!dailyAggregated[dKey]) {
       dailyAggregated[dKey] = { date, acc: accName, geo, offer, funnel: funnelName, spend: 0, regs: 0, deps: 0, installs: 0, agent: agency, _ktid: ktid, _mode: p.mode };
     }
+    dsTrackSource(dailyAggregated[dKey], row[map.sourceFile]);
     dailyAggregated[dKey].spend += spend;
     dailyAggregated[dKey].regs += regs;
     dailyAggregated[dKey].deps += deps;
@@ -4675,6 +4696,7 @@ async function processCampaignData(map, lines) {
     if (!creativeAggregated[cKey]) {
       creativeAggregated[cKey] = { date, acc: accName, cid, geo, funnel: funnelName, device, platform, placement, spend: 0, regs: 0, clicks: 0, deps: 0, installs: 0, _ktid: ktid, _mode: p.mode };
     }
+    dsTrackSource(creativeAggregated[cKey], row[map.sourceFile]);
     creativeAggregated[cKey].spend += spend;
     creativeAggregated[cKey].regs += regs;
     creativeAggregated[cKey].clicks += clicks;
@@ -4783,7 +4805,7 @@ function renderDualPreview() {
         <!-- Прапорець під кабінетом, а не замість цифр: цифри тут
              фейсбучні й справжні, просто вони НЕ підтверджені Keitaro.
              Без цього нулі читаються як «конверсій не було». -->
-        <td class="p-4 font-bold text-blue-400">${r.acc}${r._noKt
+        <td class="p-4 font-bold text-blue-400">${dsAccountPreview(r)}${r._noKt
           ? '<span class="ds-nokt" title="No Keitaro rows for this account and day. The numbers in this row come from Facebook, not from Keitaro.">no Keitaro</span>'
           : ''}</td>
         <td class="p-4">
@@ -4927,7 +4949,7 @@ function renderPreview(type) {
     body.innerHTML = datasetToImport.map((r, i) => `
       <tr>
         <td class="p-4 opacity-50">${r.date}</td>
-        <td class="p-4 font-bold text-blue-400">${r.acc}</td>
+        <td class="p-4 font-bold text-blue-400">${dsAccountPreview(r)}</td>
         <td class="p-4"><div class="editable-cell uppercase" contenteditable="true" onblur="datasetToImport[${i}].geo=this.innerText.trim().toUpperCase()">${r.geo}</div></td>
         <td class="p-4 italic"><div class="editable-cell" contenteditable="true" onblur="datasetToImport[${i}].funnel=this.innerText.trim()">${r.funnel}</div></td>
         <td class="p-4 font-black"><div class="editable-cell text-blue-400" contenteditable="true" onblur="datasetToImport[${i}].spend=parseFloat(this.innerText.replace(/[^\d.-]/g,'')) || 0">$${r.spend.toFixed(2)}</div></td>
@@ -4938,7 +4960,7 @@ function renderPreview(type) {
     body.innerHTML = creativesToImport.map((r, i) => `
       <tr>
         <td class="p-4 opacity-50">${r.startDate}</td>
-        <td class="p-4 font-bold text-blue-400">${r.acc}</td>
+        <td class="p-4 font-bold text-blue-400">${dsAccountPreview(r)}</td>
         <td class="p-4 font-black">${r.cid}</td>
         <td class="p-4"><div class="editable-cell text-orange-400 font-bold uppercase" contenteditable="true" onblur="creativesToImport[${i}].geo=this.innerText.trim().toUpperCase()">${r.geo}</div></td>
         <td class="p-4 font-black"><div class="editable-cell text-blue-400" contenteditable="true" onblur="creativesToImport[${i}].spend=parseFloat(this.innerText.replace(/[^\d.-]/g,'')) || 0">$${r.spend.toFixed(2)}</div></td>
