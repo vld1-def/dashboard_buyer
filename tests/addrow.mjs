@@ -78,6 +78,7 @@ await page.evaluate(() => {
       timezone: 0, status: 'active', created_at: '2026-09-11T00:00:00Z' }
   ];
   window.__ins = [];
+  window.sbFetchAll = async () => accRows.slice();
   sb.from = t => ({
     insert: rows => ({ select: async () => {
       window.__ins.push([t, rows[0]]);
@@ -98,6 +99,7 @@ const hints = await page.evaluate(() => ({
   available: [...document.querySelectorAll('.askwrap .ask-tag[data-multi]')].map(e => e.dataset.v),
   sameRow: document.querySelector('.askwrap [data-k="browser"]').getBoundingClientRect().top ===
     document.querySelector('.askwrap [data-k="tags"]').getBoundingClientRect().top,
+  textarea: document.querySelector('.askwrap [data-k="acc"]').tagName === 'TEXTAREA',
   noBody: !document.querySelector('.askwrap .ask-body'),
   noHint: !document.querySelector('.askwrap .ask-f-hint')
 }));
@@ -105,7 +107,7 @@ ok('у вікні ті самі поля, що й у формі Link Cabinet',
   JSON.stringify(hints.keys) === JSON.stringify(['acc', 'tz', 'agent', 'browser', 'tags']), hints.keys);
 ok('агента підказують уже відомі', JSON.stringify(hints.agents) === JSON.stringify(['AgentX', 'AgentY']), hints.agents);
 
-ok('Browser and Tags on same row, no redundant text', hints.sameRow && hints.noBody && hints.noHint, hints);
+ok('Browser and Tags on same row, no redundant text', hints.sameRow && hints.noBody && hints.noHint && hints.textarea, hints);
 ok('Available tags below the form', hints.available.includes('warm') && hints.available.includes('KG'), hints);
 const picked = await page.evaluate(() => {
   const w = document.querySelector('.askwrap');
@@ -202,6 +204,25 @@ ok('зник місяць із даних — вибір падає на «ус�
   renderAccountsModal();
   return document.getElementById('acc-month').value === '';
 }));
+
+/* Bulk add: one textarea, same settings, skip both cached and hidden DB accounts. */
+await page.evaluate(() => {
+  window.__bulk = [];
+  window.sbFetchAll = async () => [...accRows, { account_id: '900', status: 'archive', profile: null }];
+  sb.from = t => ({ insert: rows => ({ select: async () => {
+    window.__bulk.push(...rows);
+    return { data: rows.map((r,i) => ({...r,id:50+i,created_at:'2026-10-21'})), error:null };
+  }}) });
+  window.__p = accAdd();
+});
+await page.waitForTimeout(80);
+await fill({ acc: '777, 900\nact_901\n902; 901', tz: '0', agent: 'AgentX', browser: 'AdsPower 8', tags: 'warm' });
+await page.evaluate(() => window.__p);
+const bulk = await page.evaluate(() => ({ wrote: window.__bulk, cached: accRows.filter(r => ['901','902'].includes(r.account_id)) }));
+ok('Bulk add skips existing and repeated IDs; shares settings',
+  bulk.wrote.map(r=>r.account_id).join() === '901,902' &&
+  bulk.wrote.every(r=>r.timezone === 0 && r.provider_name === 'AgentX' && r.profile === 'AdsPower 8' && r.tags.join() === 'warm') &&
+  bulk.cached.length === 2, bulk);
 
 /* ─────────── Воронки: + апка і + воронка ─────────── */
 await page.evaluate(() => {

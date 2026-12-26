@@ -16238,7 +16238,7 @@ function accKyivOffset() {
   return 2;
 }
 
-async function accAccountForm(existing = null) {
+async function accAccountForm(existing = null, draft = {}) {
   if (typeof ask !== 'function') {
     alert('Додати кабінет можна в Settings → Cabinets.');
     return;
@@ -16262,20 +16262,22 @@ async function accAccountForm(existing = null) {
   const available = [...new Set(accRows.flatMap(r => Array.isArray(r.tags) ? r.tags : []))]
     .filter(Boolean).sort((a, b) => a.localeCompare(b, 'uk'));
   return ask({
-    title: existing ? 'Edit account' : 'Додати кабінет',
+    title: existing ? 'Edit account' : 'Add accounts',
     ok: existing ? 'Save' : 'Додати', cancel: 'Скасувати',
     fields: [
-      { key: 'acc', label: 'Account ID', need: true, full: true,
-        placeholder: 'напр. 1234567890123456', value: existing?.account_id || '', readonly: !!existing },
+      existing
+        ? { key: 'acc', label: 'Account ID', need: true, full: true, value: existing.account_id || '', readonly: true }
+        : { key: 'acc', label: 'Account IDs', type: 'area', rows: 5, need: true, full: true,
+            placeholder: 'One ID per line, or separated by commas or spaces', value: draft.acc || '' },
       /* «по дефолту хочеться щоб таймзона ставилась така як в kiev».
          Зсув рахуємо на сьогодні: узимку +2, улітку +3 — вписане
          назавжди число було б неправильним пів року. */
-      { key: 'tz', label: 'TZ', type: 'number', placeholder: '-8, 0, 3', value: existing ? (existing.timezone ?? '') : accKyivOffset() },
-      { key: 'agent', label: 'Agent', list: agents, placeholder: 'агенція або порожньо', value: existing?.provider_name || '' },
+      { key: 'tz', label: 'TZ', type: 'number', placeholder: '-8, 0, 3', value: existing ? (existing.timezone ?? '') : (draft.tz ?? accKyivOffset()) },
+      { key: 'agent', label: 'Agent', list: agents, placeholder: 'агенція або порожньо', value: existing ? (existing.provider_name || '') : (draft.agent || '') },
       { key: 'browser', label: 'Browser', list: [...new Set(accRows
           .map(r => String(r.profile || '').trim()).filter(Boolean))].sort(),
-        placeholder: 'AdsPower 12', value: existing?.profile || '' },
-      { key: 'tags', label: 'Tags', placeholder: 'warm, KG, BM-farm', value: (existing?.tags || []).join(', ') },
+        placeholder: 'AdsPower 12', value: existing ? (existing.profile || '') : (draft.browser || '') },
+      { key: 'tags', label: 'Tags', placeholder: 'warm, KG, BM-farm', value: existing ? (existing.tags || []).join(', ') : (draft.tags || '') },
       ...(available.length ? [{ key: 'tag-options', type: 'tags', label: 'Available tags', into: 'tags', multi: true, opts: available }] : [])
     ]
   });
@@ -16285,50 +16287,101 @@ function accAccountTags(value) {
     t.trim().replace(/^#+/, '').replace(/\s+/g, '-').slice(0, 32)).filter(Boolean))];
 }
 
+// IDs are strings: never parse them as numbers (Facebook IDs can exceed 2^53).
+function accAccountIds(value) {
+  const tokens = String(value || '').split(/[\s,;]+/).filter(Boolean);
+  const ids = new Set(), invalid = [];
+  let duplicates = 0;
+  for (const token of tokens) {
+    const id = token.replace(/^act_/i, '');
+    if (!/^\d+$/.test(id)) { invalid.push(token); continue; }
+    if (ids.has(id)) duplicates++;
+    else ids.add(id);
+  }
+  return { ids: [...ids], invalid, duplicates };
+}
+
+let accAdding = false;
 async function accAdd() {
-  const v = await accAccountForm();
-  if (!v) return;
-  const acc = String(v.acc || '').trim();
-  /* Той самий id уже в списку — це не новий кабінет, а друга його
-     копія: статуси й нотатки розійдуться по двох рядках, і який із
-     них правда, не скаже ніхто. */
-  if (accRows.some(r => String(r.account_id) === acc)) {
-    toast('Кабінет ' + acc + ' уже в списку', 'warn');
-    return;
-  }
+  if (accAdding) return;
+  accAdding = true;
+  const team = currentTeam;
+  try {
+    let v, parsed, draft = {};
+    // Keep everything the user entered if any ID needs correcting.
+    for (;;) {
+      v = await accAccountForm(null, draft);
+      if (!v || team !== currentTeam) return;
+      parsed = accAccountIds(v.acc);
+      if (parsed.ids.length && !parsed.invalid.length) break;
+      toast(parsed.invalid.length
+        ? 'Invalid Account IDs: ' + parsed.invalid.slice(0, 5).join(', ')
+        : 'Enter at least one Account ID', 'warn', 8000);
+      draft = v;
+    }
 
-  const tz = String(v.tz || '').trim();
-  const row = {
-    account_id: acc,
-    provider_name: String(v.agent || '').trim() || null,
-    timezone: tz === '' ? null : parseInt(tz, 10),
-    team_name: currentTeam
-  };
-  const browser = String(v.browser || '').trim();
-  // Колонки profile може ще не бути — тоді браузер не пишемо, але й не
-  // вдаємо, що записали: про це скаже тост після збереження.
-  const hasProfile = !accRows.length || 'profile' in accRows[0];
-  if (browser && hasProfile) row.profile = browser;
-  const tags = accAccountTags(v.tags);
-  if (tags.length) row.tags = tags;
+    // Load the team's unfiltered mappings immediately before inserting.
+    // Accounts hides some FB LIVE archived rows, so accRows alone isn't enough.
+    const fresh = await sbFetchAll('accounts_mapping',
+      q => q.eq('team_name', team).order('id', { ascending: true }));
+    if (team !== currentTeam) return;
+    const known = new Set([...fresh, ...accRows].map(r => String(r.account_id || '').trim().replace(/^act_/i, '')));
+    const add = parsed.ids.filter(id => !known.has(id));
+    const skipped = parsed.ids.length - add.length;
+    const summary = (n) => 'Added: ' + n + (skipped ? ' · Already exist: ' + skipped : '')
+      + (parsed.duplicates ? ' · Duplicate IDs skipped: ' + parsed.duplicates : '');
+    if (!add.length) {
+      toast(summary(0), 'warn', 8000);
+      return;
+    }
 
-  const { data, error } = await sb.from('accounts_mapping').insert([row]).select();
-  if (error) {
-    toast('Не вдалось додати: ' + (error.message || error.code), 'error', 10000);
-    return;
-  }
-  /* Беремо рядок, яким його віддала база: у ньому вже є id і
-     created_at, тобто те, за що чіпляються статус і фільтр по
-     місяцях. Склеїти його з того, що ми відправили, означало б
-     кабінет без місяця до наступного відкриття вікна. */
-  accRows.push((data && data[0]) || row);
-  renderAccountsModal();
-  if (browser && !hasProfile) {
-    tell('Кабінет додано, браузер — ні',
-         'У цій базі ще немає колонки profile. Виконай у Supabase:\n\n'
-       + 'alter table accounts_mapping add column if not exists profile text;');
-  } else {
-    toast('Кабінет ' + acc + ' додано', 'ok');
+    const tz = String(v.tz ?? '').trim();
+    const shared = {
+      provider_name: String(v.agent || '').trim() || null,
+      timezone: tz === '' ? null : parseInt(tz, 10),
+      team_name: team
+    };
+    const browser = String(v.browser || '').trim();
+    const sample = fresh[0] || accRows[0];
+    const hasProfile = !sample || 'profile' in sample;
+    if (browser && hasProfile) shared.profile = browser;
+    const tags = accAccountTags(v.tags);
+    if (tags.length) shared.tags = tags;
+    const rows = add.map(account_id => ({ account_id, ...shared }));
+
+    // A single insert creates the whole selection; no upsert or edits to existing IDs.
+    const { data, error } = await sb.from('accounts_mapping').insert(rows).select();
+    if (error) throw error;
+    if (team !== currentTeam) return;
+    // Use actual saved rows, including DB-generated id and created_at.
+    const cached = new Set(accRows.map(r => String(r.account_id || '').trim()));
+    for (const row of (data || [])) {
+      if (cached.has(String(row.account_id))) continue;
+      accRows.push(row);
+      cached.add(String(row.account_id));
+    }
+    if ((data || []).length !== rows.length) {
+      // A large response can hit Supabase's row limit even when insert succeeds.
+      try {
+        const all = await sbFetchAll('accounts_mapping',
+          q => q.eq('team_name', team).order('id', { ascending: true }));
+        if (team !== currentTeam) return;
+        accRows = accDropLiveArch(all);
+      } catch (e) {
+        toast(summary(rows.length) + ' · Reopen Accounts to refresh the list', 'warn', 10000);
+        renderAccountsModal();
+        return;
+      }
+    }
+    renderAccountsModal();
+    if (browser && !hasProfile) {
+      tell(summary(rows.length), 'Browser could not be saved: accounts_mapping.profile is missing.\n\n'
+        + 'alter table accounts_mapping add column if not exists profile text;');
+    } else toast(summary(rows.length), 'ok', 8000);
+  } catch (e) {
+    toast('Could not add accounts: ' + (e.message || e.code || e), 'error', 10000);
+  } finally {
+    accAdding = false;
   }
 }
 

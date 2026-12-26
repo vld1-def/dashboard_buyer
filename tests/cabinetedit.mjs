@@ -12,6 +12,7 @@ const ctx = vm.createContext({
   accRows: [{ ...original }, { id: 2, account_id: '202', provider_name: 'hidden', tags: ['KG', 'other'] }],
   cabRows: [{ ...original }], currentTeam: 'TEAM',
   getTeamSetting: async () => ['hidden'],
+  sbFetchAll: async () => [{ ...original }, { account_id: '404', status: 'archive', profile: null }],
   ask: async o => (last = o, next),
   toast: (...a) => notices.push(a), tell: (...a) => notices.push(a), console,
   renderAccountsModal: () => painted++, cabRender: () => {},
@@ -31,6 +32,7 @@ await ctx.accAdd();
 const f = plain(last.fields);
 assert.deepEqual(f.map(x => x.key), ['acc','tz','agent','browser','tags','tag-options']);
 assert.equal(f.find(x=>x.key==='browser').full,undefined);
+assert.equal(f[0].type,'area');
 assert.equal(f.find(x=>x.key==='tag-options').multi,true);
 assert.deepEqual(f.find(x=>x.key==='tag-options').opts,['KG','other','warm']);
 assert.deepEqual(f.find(x=>x.key==='agent').list,['Agent A']);
