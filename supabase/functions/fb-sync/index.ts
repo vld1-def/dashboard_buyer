@@ -187,7 +187,7 @@ const THROTTLE = new Set([4, 17, 32, 613, 80000, 80001, 80002, 80003, 80004, 800
    Тепер забути не вийде: fnver.mjs звіряє це число з git — коміт, що
    ввів поточне значення, мусить бути тим самим, що останній раз
    торкався файлу. */
-const FN_VERSION = '2026-11-09.2';
+const FN_VERSION = '2026-12-28.1';
 
 class GraphError extends Error {
   code: number; sub: number; throttled: boolean;
@@ -1185,21 +1185,32 @@ function evWord(word: string, reason: string): string {
   return w === 'archived' && reason ? 'banned' : w;
 }
 
-async function noteChanges(base: string, hdr: Json, team: string,
+async function noteChanges(base: string, hdr: Json, team: string, owner: string,
                            changes: { account_id: string; from: string; to: string;
                                       note: string; reason: string }[]) {
   if (!changes.length || !team) return;
   try {
-    await fetch(base + '/rest/v1/account_events', {
-      method: 'POST',
-      headers: { ...hdr, Prefer: 'return=minimal' },
-      body: JSON.stringify(changes.map(c => ({
-        team_name: team, account_id: c.account_id, kind: 'state',
-        from_state: c.from ? evWord(c.from, c.reason) : null,
-        to_state: evWord(c.to, c.reason),
-        note: c.note, source: 'fb'
-      })))
+    const rows = changes.map(c => ({
+      team_name: team, account_id: c.account_id, kind: 'state',
+      from_state: c.from ? evWord(c.from, c.reason) : null,
+      to_state: evWord(c.to, c.reason),
+      note: c.note, source: 'fb'
+    }));
+    const send = (payload: Json[]) => fetch(base + '/rest/v1/account_events', {
+      method: 'POST', headers: { ...hdr, Prefer: 'return=minimal' },
+      body: JSON.stringify(payload)
     });
+    // Service-role requests do not have auth.uid(). RLS would hide
+    // these events from their buyer unless we write the token's owner.
+    let res = await send(rows.map(r => ({ ...r, created_by: owner })));
+    if (!res.ok) {
+      const body = await res.text();
+      // Older installations predate SECURITY_BUYERS and have no column.
+      if (/created_by/i.test(body) && /PGRST204|42703|could not find|does not exist/i.test(body)) {
+        res = await send(rows);
+        if (!res.ok) console.warn('account_events:', res.status, await res.text());
+      } else console.warn('account_events:', res.status, body);
+    }
   } catch (_e) { /* стрічка — надбудова */ }
 }
 
@@ -1602,7 +1613,7 @@ async function syncToken(base: string, hdr: Json, t: TokenRow,
   /* Саме тут і була б вада: у звуженому прогоні цей виклик оголосив би
      втраченими всі кабінети токена, крім обраного. */
   if (!narrowed) await markMissing(base, hdr, t, accs.map(a => String(a.account_id || '')), alerts);
-  await noteChanges(base, hdr, t.team_name || '', changes);
+  await noteChanges(base, hdr, t.team_name || '', t.created_by, changes);
   await markToken(base, hdr, t, 'ok', `Sees ${accs.length} ad account(s)`, alerts);
   return out;
 }
