@@ -16198,11 +16198,18 @@ async function accSetStatus(id, status) {
   if (!row) return;
   const col = accCol();
   const prev = row[col];
+  const team = currentTeam;
   row[col] = status;
   renderAccountsModal();
   const { error } = await sb.from('accounts_mapping')
     .update({ [col]: status }).eq('id', id);
-  if (error) { row[col] = prev; renderAccountsModal(); alert('Не вдалось зберегти статус: ' + error.message); }
+  if (error) { row[col] = prev; renderAccountsModal(); alert('Не вдалось зберегти статус: ' + error.message); return; }
+  // Accounts has a separate status from FB LIVE. Record its manual bans
+  // without changing the last known FB LIVE state.
+  if (team === currentTeam && status === 'ban' && prev !== 'ban' && typeof evLog === 'function') {
+    try { await evLog(String(row.account_id || '').trim(), prev || 'active', 'banned', '', 'manual', 'account_ban'); }
+    catch (e) { console.warn('Accounts ban event:', e); }
+  }
 }
 
 async function accSetNote(id, note) {

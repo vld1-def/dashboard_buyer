@@ -5,7 +5,7 @@
 -- Рішення людини: видаляти лише з FB LIVE, у вікні Accounts лишати; 3 дні.
 --
 -- Кабінет, що лежить в архіві 3+ дні (archived_at), щоночі очищається:
--- журнал подій (account_events), спенд по днях (fb_spend_daily), знімок
+-- журнал подій (крім банів і запусків для Cashflow Overview), спенд по днях (fb_spend_daily), знімок
 -- (fb_ad_today), модерація (fb_ad_moderation), журнал правил (fb_rule_log).
 -- Рядок accounts_mapping ЛИШАЄТЬСЯ з позначкою purged_at: це мітка
 -- «архів» (без неї Sync повернув би кабінет як забанений) і рядок вікна
@@ -57,7 +57,9 @@ begin
                                  (regexp_replace(coalesce(m.fb_account_id, ''), '\D', '', 'g'))) as x(aid)
      where lower(m.status) = 'archive' and m.purged_at is null
        and m.archived_at < now() - interval '3 days' and x.aid <> '';
-  delete from public.account_events  where account_id in (select aid from _ids);
+  -- Keep the small state-history records used by Cashflow Overview.
+  delete from public.account_events where account_id in (select aid from _ids)
+    and not (kind in ('state', 'account_ban') and to_state in ('banned', 'running'));
   delete from public.fb_spend_daily  where account_id in (select aid from _ids);
   delete from public.fb_ad_today     where account_id in (select aid from _ids);
   delete from public.fb_ad_moderation where account_id in (select aid from _ids);

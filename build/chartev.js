@@ -65,7 +65,7 @@ const ceShown = k => { const v = ceView(); return v.on && !v.off.includes(k); };
 /* ── дані ──
    Тягнемо ВСЕ разом раз на кілька хвилин (журнал невеликий), а день
    рахуємо в поясі браузера — тим самим, яким підписані дати графіка. */
-let ceRaw = null, ceAt = 0, ceTeam = '', ceBusy = null;
+let ceRaw = null, ceAt = 0, ceTeam = '', ceBusy = null, ceBusyTeam = '', ceErr = '';
 const ceDay = ts => { const d = new Date(ts); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
 
 async function cePaged(table, cols, build) {
@@ -81,24 +81,31 @@ async function cePaged(table, cols, build) {
 
 async function ceLoad(force) {
   if (typeof sb === 'undefined' || !currentTeam) return null;
-  if (!force && ceRaw && ceTeam === currentTeam && Date.now() - ceAt < 5 * 60_000) return ceRaw;
-  if (ceBusy) return ceBusy;
-  ceBusy = (async () => {
-    const team = currentTeam;
+  const team = currentTeam;
+  if (!force && ceRaw && ceTeam === team && !ceErr && Date.now() - ceAt < 5 * 60_000) return ceRaw;
+  if (ceBusy && ceBusyTeam === team) return ceBusy;
+  const job = (async () => {
+    let err = '';
     const safe = p => p.catch(() => []);
     const [ev, dom, apps, rules, notes] = await Promise.all([
-      safe(cePaged('account_events', 'account_id,at,to_state,from_state',
-        q => q.eq('team_name', team).eq('kind', 'state').in('to_state', ['banned', 'running']).order('at', { ascending: true }))),
+      cePaged('account_events', 'account_id,at,to_state,from_state',
+        q => q.eq('team_name', team).in('kind', ['state', 'account_ban'])
+          .in('to_state', ['banned', 'running']).order('at', { ascending: true }).order('id', { ascending: true }))
+        .catch(e => { err = String(e.message || e); console.warn('Chart account_events:', err);
+          return ceTeam === team && ceRaw ? ceRaw.ev : []; }),
       safe(cePaged('domains', 'domain,broken_since,status', q => q.eq('team_name', team).not('broken_since', 'is', null))),
       safe(cePaged('funnels_mapping', 'funnel_name,app_id,app_gone_since,status', q => q.eq('team_name', team).not('app_gone_since', 'is', null))),
       safe(cePaged('fb_rule_log', 'at,rule_name,entity_name,account_id', q => q.eq('team_name', team).eq('dry', false).eq('ok', true))),
       safe(cePaged('change_log', 'id,text,created_at', q => q.eq('team_name', team).eq('category', 'chart')))
     ]);
-    ceRaw = { ev, dom, apps, rules, notes };
-    ceAt = Date.now(); ceTeam = team;
-    return ceRaw;
+    const raw = { ev, dom, apps, rules, notes };
+    if (currentTeam === team) {
+      ceRaw = raw; ceErr = err; ceAt = Date.now(); ceTeam = team;
+    }
+    return raw;
   })();
-  try { return await ceBusy; } finally { ceBusy = null; }
+  ceBusy = job; ceBusyTeam = team;
+  try { return await job; } finally { if (ceBusy === job) { ceBusy = null; ceBusyTeam = ''; } }
 }
 
 /* Імʼя кабінета для списку: профіль браузера / агент — як у FB LIVE. */
@@ -124,9 +131,10 @@ function ceBuild(raw, data) {
        кілька банів. */
     const firstBan = {}, firstRun = {};
     raw.ev.forEach(e => {
-      const id = String(e.account_id || '');
-      if (e.to_state === 'banned' && !firstBan[id]) firstBan[id] = e.at;
-      if (e.to_state === 'running' && !firstRun[id]) firstRun[id] = e.at;
+      const id = String(e.account_id || '').trim().replace(/^act_/i, '');
+      if (!id || !e.at || !ceDay(e.at)) return;
+      if (e.to_state === 'banned' && (!firstBan[id] || Date.parse(e.at) < Date.parse(firstBan[id]))) firstBan[id] = e.at;
+      if (e.to_state === 'running' && (!firstRun[id] || Date.parse(e.at) < Date.parse(firstRun[id]))) firstRun[id] = e.at;
     });
     Object.entries(firstBan).forEach(([id, at]) => put(ceDay(at), 'ban', ceCabName(id)));
     Object.entries(firstRun).forEach(([id, at]) => put(ceDay(at), 'start', ceCabName(id)));
@@ -299,16 +307,31 @@ function ceStrip(days) {
   const el = document.getElementById('ce-strip');
   if (!el) return;
   const v = ceView();
-  const tot = {};
-  (days || []).forEach(d => { const e = ceByDay[d]; if (e) Object.keys(e).forEach(k => tot[k] = (tot[k] || 0) + e[k].length); });
+  const tot = {}, unplotted = {};
+  const plotted = new Set(days || []);
+  const from = document.getElementById('chart-from')?.value;
+  const to = document.getElementById('chart-to')?.value;
+  // A ban may already have occurred today before today's report is
+  // imported. Count it in the selected period, without inventing spend
+  // or placing a marker on the wrong date.
+  const period = from || to ? Object.keys(ceByDay).filter(d => (!from || d >= from) && (!to || d <= to)) : [...plotted];
+  period.forEach(d => {
+    const e = ceByDay[d]; if (!e) return;
+    Object.keys(e).forEach(k => {
+      tot[k] = (tot[k] || 0) + e[k].length;
+      if (!plotted.has(d)) (unplotted[k] || (unplotted[k] = [])).push(d);
+    });
+  });
   const chips = CE_TYPES.filter(t => tot[t.k]).map(t => {
     const on = v.on && !v.off.includes(t.k);
     return `<button type="button" class="ce-chip${on ? '' : ' is-off'}" onclick="ceToggle('${t.k}')"
-      title="${ceEsc(t.label)}: ${tot[t.k]} in this period. Click to ${on ? 'hide' : 'show'} on the chart">${ceSvg(t.k)}<b>${tot[t.k]}</b></button>`;
+      title="${ceEsc(t.label)}: ${tot[t.k]} in this period.${unplotted[t.k] ? ' No imported statistics on: ' + unplotted[t.k].sort().join(', ') + '.' : ''} Click to ${on ? 'hide' : 'show'} on the chart">${ceSvg(t.k)}<b>${tot[t.k]}</b></button>`;
   }).join('');
   el.innerHTML = `<button type="button" class="ce-chip ce-master${v.on ? ' is-on' : ''}" onclick="ceToggle()"
       title="${v.on ? 'Hide' : 'Show'} events on the chart">${ceSvg('note', 'ce-ic')}<span>Events</span></button>`
-    + (v.on ? chips || '<span class="ce-none">nothing happened in this period</span>' : '<span class="ce-none">off</span>');
+    + (v.on ? (chips || (ceErr && ceTeam === currentTeam ? '' : '<span class="ce-none">nothing happened in this period</span>'))
+      + (ceErr && ceTeam === currentTeam ? '<span class="ce-none" title="Cabinet event history could not be loaded">Cabinet events unavailable</span>' : '')
+      : '<span class="ce-none">off</span>');
 }
 
 window.ceToggle = function (k) {
@@ -331,14 +354,19 @@ function ceRefresh() {
 
 /* Викликає renderTrend після кожного малювання графіка. */
 window.ceAttach = async function (chart, data) {
-  ceByDay = ceBuild(ceRaw, data);
+  const team = currentTeam;
+  ceByDay = ceBuild(ceTeam === team ? ceRaw : null, data);
   ceStrip(chart.options.plugins.ceRail.days);
   /* Журнали подій — не перша необхідність: чекаємо, поки дашборд і FB
      LIVE завантажаться (bgGate у window.onload), і лише тоді тягнемо. */
-  if (window.bgGate) { try { await window.bgGate; } catch (e) {} }
-  try { await ceLoad(); } catch (e) { return; }
-  if (window.chart1 !== chart) return;
-  ceByDay = ceBuild(ceRaw, data);
+  if (window.bgGate) {
+    try { await Promise.race([window.bgGate, new Promise(r => setTimeout(r, 2500))]); } catch (e) {}
+  }
+  if (currentTeam !== team || window.chart1 !== chart) return;
+  let raw;
+  try { raw = await ceLoad(); } catch (e) { return; }
+  if (currentTeam !== team || window.chart1 !== chart) return;
+  ceByDay = ceBuild(raw, data);
   ceStrip(chart.options.plugins.ceRail.days);
   // Плавна поява значків і ліній — раз на графік, коли події приїхали.
   if (!chart.$ceShown) {
@@ -426,9 +454,30 @@ window.ceNoteDel = async function (id) {
   await ceAfterEdit();
 };
 async function ceAfterEdit() {
-  await ceLoad(true);
+  const team = currentTeam;
+  // If an earlier read was in flight at the moment of the write, wait
+  // for it and then really fetch again (not reuse the stale response).
+  if (ceBusy && ceBusyTeam === team) { try { await ceBusy; } catch (e) {} }
+  if (currentTeam !== team) return;
+  const raw = await ceLoad(true);
   const ch = window.chart1;
-  if (!ch || !ch.options.plugins.ceRail) return;
-  ceByDay = ceBuild(ceRaw, ch.$ceData);
+  if (currentTeam !== team || !ch || !ch.options.plugins.ceRail) return;
+  ceByDay = ceBuild(raw, ch.$ceData);
   ceRefresh();
 }
+let ceReloadTimer;
+window.ceEventsChanged = function () {
+  ceAt = 0;
+  clearTimeout(ceReloadTimer);
+  const team = currentTeam;
+  ceReloadTimer = setTimeout(() => {
+    if (team === currentTeam && window.chart1) ceAfterEdit().catch(e => console.warn('Chart events refresh:', e));
+  }, 100);
+};
+
+// Refresh remotely recorded events while the dashboard is open, using the
+// same cache interval rather than blocking the initial chart render.
+setInterval(() => {
+  if (document.visibilityState === 'hidden' || !window.chart1 || (ceTeam === currentTeam && Date.now() - ceAt < 5 * 60_000)) return;
+  ceAfterEdit().catch(e => console.warn('Chart events refresh:', e));
+}, 60000);

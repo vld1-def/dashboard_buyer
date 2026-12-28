@@ -129,20 +129,22 @@ async function evSync(cards) {
     }
     // Свіже — на початок: evRows тримаємо відсортованими за спаданням часу.
     evRows = (data || []).concat(evRows);
+    if (typeof ceEventsChanged === 'function') ceEventsChanged();
   } finally { evSyncing = false; }
 }
 
 // Ручна зміна статусу — така сама подія, просто з іншим джерелом.
 // Окремого kind їй не даємо навмисно: тоді evLastStates() бачив би її
 // нарівні з автоматичними, і наступна синхронізація не писала б дубль.
-async function evLog(accountId, from, to, note, source) {
-  if (evOn === false || !accountId || from === to) return;
-  const rec = { team_name: currentTeam, account_id: String(accountId), kind: 'state',
+async function evLog(accountId, from, to, note, source, kind = 'state') {
+  if ((evOn === false && kind === 'state') || !accountId || from === to) return;
+  const rec = { team_name: currentTeam, account_id: String(accountId), kind,
                 from_state: from || null, to_state: to, source: source || 'manual' };
   if (note) rec.note = note;
   const { data, error } = await sb.from(EV_TABLE).insert([rec]).select();
-  if (error) { evOn = false; evErr = error.message; return; }
+  if (error) { evOn = false; evErr = error.message; console.warn('account_events insert:', error.message); return; }
   evRows = (data || []).concat(evRows);
+  if (typeof ceEventsChanged === 'function') ceEventsChanged();
   evPaint();
 }
 
