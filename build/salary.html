@@ -1,0 +1,42 @@
+<div id="salary-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="salary-title">
+  <div class="absolute inset-0 bg-black/65 backdrop-blur-sm" onclick="closeSalaryModal()"></div>
+  <div class="set-shell salary-shell relative w-full flex flex-col overflow-hidden">
+    <div class="set-head">
+      <svg class="w-5 h-5" style="color:var(--accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M7 15h3M16 15h1"/></svg>
+      <h2 class="set-title" id="salary-title">Salary</h2>
+      <span class="salary-private">Private · Actual payments</span>
+      <button type="button" onclick="closeSalaryModal()" class="set-x" title="Close (Esc)" aria-label="Close">&times;</button>
+    </div>
+    <div class="set-panes custom-scrollbar">
+      <div class="salary-bar">
+        <label class="salary-label">Salary month
+          <select class="set-input" id="salary-filter" onchange="salaryRender()"><option value="">All months</option></select>
+        </label>
+        <button type="button" id="salary-add" class="set-btn set-btn-primary" onclick="salaryOpenForm()" disabled>+ Add payment</button>
+      </div>
+      <div id="salary-totals" class="salary-totals" aria-live="polite"></div>
+      <form id="salary-form" class="salary-form" hidden onsubmit="salarySave(event)">
+        <h3 id="salary-form-title">Add payment</h3>
+        <div class="salary-fields">
+          <label class="salary-label">Payment date<input id="salary-paid" type="date" class="set-input" required></label>
+          <label class="salary-label">Salary month<input id="salary-month" type="month" class="set-input" required></label>
+          <label class="salary-label">Type<select id="salary-kind" class="set-input"><option value="salary">Salary</option><option value="advance">Advance</option><option value="bonus">Bonus</option></select></label>
+          <label class="salary-label">Amount<input id="salary-amount" type="number" class="set-input" min="0.01" max="999999999999.99" step="0.01" placeholder="0.00" required></label>
+          <label class="salary-label">Currency<select id="salary-currency" class="set-input"><option>USD</option><option>UAH</option><option>EUR</option></select></label>
+          <label class="salary-label salary-note">Note<input id="salary-note" type="text" class="set-input" maxlength="1000" placeholder="Optional"></label>
+        </div>
+        <div class="salary-actions">
+          <button type="button" class="set-btn set-btn-ghost" onclick="salaryCancelForm()">Cancel</button>
+          <button type="submit" id="salary-submit" class="set-btn set-btn-primary">Save</button>
+        </div>
+      </form>
+      <p id="salary-status" class="salary-status" role="status"></p>
+      <div class="salary-scroll">
+        <table class="salary-table">
+          <thead><tr><th>Payment date</th><th>Salary month</th><th>Type</th><th class="salary-num">Amount</th><th>Note</th><th>Actions</th></tr></thead>
+          <tbody id="salary-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>

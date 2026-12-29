@@ -8692,3 +8692,33 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
   #task-modal .mission-create .mission-add { margin-left:auto; }
   .mission-tab { flex-shrink:0; }
 }
+
+/* Salary — private actual payment register, independent from the calculated Payslip. */
+.salary-shell { max-width: 940px; height: min(720px, 90vh); }
+.salary-private { color: var(--text-muted); font-size: 11px; margin-left: auto; }
+.salary-bar { display: flex; align-items: end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.salary-label { display: flex; flex-direction: column; min-width: 0; gap: 5px; color: var(--text-muted); font-size: 11px; font-weight: 700; }
+.salary-label .set-input { width: 100%; min-width: 0; color-scheme: dark; }
+.salary-totals { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+.salary-total { flex: 1 1 190px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 13px 16px; }
+.salary-total small { display: block; color: var(--text-muted); font-size: 11px; }
+.salary-total strong { display: block; color: var(--text-main); font-size: 24px; font-weight: 800; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.salary-form { padding: 14px; border: 1px solid var(--border); border-radius: 12px; margin-bottom: 14px; }
+.salary-form[hidden] { display: none !important; }
+.salary-form h3 { font-weight: 800; font-size: 13px; margin-bottom: 12px; }
+.salary-fields { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
+.salary-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.salary-status { font-size: 12px; color: var(--text-muted); margin: 10px 0; }
+.salary-status:empty { display: none; }
+.salary-status[data-error="true"] { color: #f87171; }
+.salary-scroll { overflow-x: auto; }
+.salary-table { width: 100%; border-collapse: collapse; font-size: 12px; color: var(--text-main); }
+.salary-table th { font-size: 10px; font-weight: 800; color: var(--text-muted); text-align: left; text-transform: uppercase; letter-spacing: .05em; }
+.salary-table th, .salary-table td { padding: 10px 9px; border-bottom: 1px solid var(--border); vertical-align: middle; white-space: nowrap; }
+.salary-table td:nth-child(5) { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 140px; max-width: 260px; }
+.salary-table .salary-num { text-align: right; font-weight: 750; font-variant-numeric: tabular-nums; }
+.salary-row-btn { color: var(--text-muted); padding: 5px; border-radius: 6px; font-size: 13px; }
+.salary-row-btn:hover { color: var(--text-main); background: var(--surface-2); }
+.salary-row-btn.salary-delete:hover { color: #f87171; }
+#salary-modal button:disabled { opacity: .45; cursor: not-allowed; }
+@media(max-width: 620px) { .salary-fields { grid-template-columns: repeat(2,minmax(0,1fr)); } .salary-note { grid-column: 1/-1; } .salary-private { font-size: 10px; } }
