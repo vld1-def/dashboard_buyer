@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html class="dark" id="main-html">
 <head>
-  <meta name="build" content="build 28.12 13:52">
+  <meta name="build" content="build 29.12 11:57">
   <base target="_top">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9813,6 +9813,36 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
   #task-modal .mission-create .mission-add { margin-left:auto; }
   .mission-tab { flex-shrink:0; }
 }
+
+/* Salary — private actual payment register, independent from the calculated Payslip. */
+.salary-shell { max-width: 940px; height: min(720px, 90vh); }
+.salary-private { color: var(--text-muted); font-size: 11px; margin-left: auto; }
+.salary-bar { display: flex; align-items: end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.salary-label { display: flex; flex-direction: column; min-width: 0; gap: 5px; color: var(--text-muted); font-size: 11px; font-weight: 700; }
+.salary-label .set-input { width: 100%; min-width: 0; color-scheme: dark; }
+.salary-totals { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+.salary-total { flex: 1 1 190px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 13px 16px; }
+.salary-total small { display: block; color: var(--text-muted); font-size: 11px; }
+.salary-total strong { display: block; color: var(--text-main); font-size: 24px; font-weight: 800; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.salary-form { padding: 14px; border: 1px solid var(--border); border-radius: 12px; margin-bottom: 14px; }
+.salary-form[hidden] { display: none !important; }
+.salary-form h3 { font-weight: 800; font-size: 13px; margin-bottom: 12px; }
+.salary-fields { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
+.salary-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.salary-status { font-size: 12px; color: var(--text-muted); margin: 10px 0; }
+.salary-status:empty { display: none; }
+.salary-status[data-error="true"] { color: #f87171; }
+.salary-scroll { overflow-x: auto; }
+.salary-table { width: 100%; border-collapse: collapse; font-size: 12px; color: var(--text-main); }
+.salary-table th { font-size: 10px; font-weight: 800; color: var(--text-muted); text-align: left; text-transform: uppercase; letter-spacing: .05em; }
+.salary-table th, .salary-table td { padding: 10px 9px; border-bottom: 1px solid var(--border); vertical-align: middle; white-space: nowrap; }
+.salary-table td:nth-child(5) { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 140px; max-width: 260px; }
+.salary-table .salary-num { text-align: right; font-weight: 750; font-variant-numeric: tabular-nums; }
+.salary-row-btn { color: var(--text-muted); padding: 5px; border-radius: 6px; font-size: 13px; }
+.salary-row-btn:hover { color: var(--text-main); background: var(--surface-2); }
+.salary-row-btn.salary-delete:hover { color: #f87171; }
+#salary-modal button:disabled { opacity: .45; cursor: not-allowed; }
+@media(max-width: 620px) { .salary-fields { grid-template-columns: repeat(2,minmax(0,1fr)); } .salary-note { grid-column: 1/-1; } .salary-private { font-size: 10px; } }
   </style>
   <link rel="stylesheet" href="tw.css?v=faf976383a">
 </head>
@@ -10013,6 +10043,10 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8c-1.7 0-3 .9-3 2s1.3 2 3 2 3 .9 3 2-1.3 2-3 2M12 7v10"/></svg>
         <span class="sb-lbl">Expenses</span>
       </button>
+      <button class="sb-item" onclick="openSalaryModal()" title="Salary">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M7 15h3M16 15h1"/></svg>
+        <span class="sb-lbl">Salary</span>
+      </button>
       <!-- Сторінка тімліда. Пункт схований, поки роль не сказала інше
            (див. .sb-item[data-nav="team"] у design.css); справжня межа
            все одно стоїть у політиках бази, а не тут. -->
@@ -10073,7 +10107,7 @@ body.uq-fx-dragging,body.uq-fx-dragging *{cursor:ew-resize!important;user-select
       </button>
       <!-- Штамп збірки. Єдиний спосіб за секунду відповісти на питання
            «а чи та в мене версія» — дата підставляється при складанні. -->
-      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 28.12 13:52</div>
+      <div class="sb-build" title="Build date — if this is old, the page came from cache">build 29.12 11:57</div>
     </div>
   </aside>
 
@@ -53361,6 +53395,282 @@ window.aqAsk = async function () {
 };
 </script>
 
+<div id="salary-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="salary-title">
+  <div class="absolute inset-0 bg-black/65 backdrop-blur-sm" onclick="closeSalaryModal()"></div>
+  <div class="set-shell salary-shell relative w-full flex flex-col overflow-hidden">
+    <div class="set-head">
+      <svg class="w-5 h-5" style="color:var(--accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M7 15h3M16 15h1"/></svg>
+      <h2 class="set-title" id="salary-title">Salary</h2>
+      <span class="salary-private">Private · Actual payments</span>
+      <button type="button" onclick="closeSalaryModal()" class="set-x" title="Close (Esc)" aria-label="Close">&times;</button>
+    </div>
+    <div class="set-panes custom-scrollbar">
+      <div class="salary-bar">
+        <label class="salary-label">Salary month
+          <select class="set-input" id="salary-filter" onchange="salaryRender()"><option value="">All months</option></select>
+        </label>
+        <button type="button" id="salary-add" class="set-btn set-btn-primary" onclick="salaryOpenForm()" disabled>+ Add payment</button>
+      </div>
+      <div id="salary-totals" class="salary-totals" aria-live="polite"></div>
+      <form id="salary-form" class="salary-form" hidden onsubmit="salarySave(event)">
+        <h3 id="salary-form-title">Add payment</h3>
+        <div class="salary-fields">
+          <label class="salary-label">Payment date<input id="salary-paid" type="date" class="set-input" required></label>
+          <label class="salary-label">Salary month<input id="salary-month" type="month" class="set-input" required></label>
+          <label class="salary-label">Type<select id="salary-kind" class="set-input"><option value="salary">Salary</option><option value="advance">Advance</option><option value="bonus">Bonus</option></select></label>
+          <label class="salary-label">Amount<input id="salary-amount" type="number" class="set-input" min="0.01" max="999999999999.99" step="0.01" placeholder="0.00" required></label>
+          <label class="salary-label">Currency<select id="salary-currency" class="set-input"><option>USD</option><option>UAH</option><option>EUR</option></select></label>
+          <label class="salary-label salary-note">Note<input id="salary-note" type="text" class="set-input" maxlength="1000" placeholder="Optional"></label>
+        </div>
+        <div class="salary-actions">
+          <button type="button" class="set-btn set-btn-ghost" onclick="salaryCancelForm()">Cancel</button>
+          <button type="submit" id="salary-submit" class="set-btn set-btn-primary">Save</button>
+        </div>
+      </form>
+      <p id="salary-status" class="salary-status" role="status"></p>
+      <div class="salary-scroll">
+        <table class="salary-table">
+          <thead><tr><th>Payment date</th><th>Salary month</th><th>Type</th><th class="salary-num">Amount</th><th>Note</th><th>Actions</th></tr></thead>
+          <tbody id="salary-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+/* Private register of actual payments. Never feeds campaign spend or calculated Payslip. */
+(function () {
+  'use strict';
+  const $ = id => document.getElementById('salary-' + id);
+  const types = { salary: 'Salary', advance: 'Advance', bonus: 'Bonus' };
+  const currencies = ['USD', 'UAH', 'EUR'];
+  let ctx = null, rows = [], editing = null, busy = false, ready = false;
+  const isCurrent = c => !!c && ctx === c && c.team === currentTeam;
+  const monthOf = value => String(value).slice(0, 7);
+  const today = () => {
+    const d = new Date();
+    return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+  };
+  const money = (n, currency) => new Intl.NumberFormat('en-US', { style: 'currency', currency, currencyDisplay: 'code' }).format(n);
+  function status(message, error = false) {
+    $('status').textContent = message;
+    $('status').dataset.error = error ? 'true' : 'false';
+  }
+  function errText(error) {
+    if (error && (error.code === '42P01' || error.code === 'PGRST205')) return 'Create the salary table in Supabase using SALARY_RECORDS.sql.';
+    return error && error.message ? error.message : 'Please try again.';
+  }
+  function setBusy(value) {
+    busy = value;
+    $('add').disabled = value || !ready;
+    $('submit').disabled = value;
+    $('rows').querySelectorAll('button').forEach(button => { button.disabled = value; });
+  }
+  function scope(q, c) {
+    return q.eq('created_by', c.uid).eq('team_name', c.team);
+  }
+  function updateMonths() {
+    const selected = $('filter').value;
+    const months = [...new Set(rows.map(r => monthOf(r.salary_month)))].sort().reverse();
+    $('filter').replaceChildren(new Option('All months', ''));
+    months.forEach(month => $('filter').add(new Option(month, month)));
+    if (months.includes(selected)) $('filter').value = selected;
+  }
+  function cell(tr, content, className) {
+    const td = tr.insertCell();
+    td.textContent = content;
+    if (className) td.className = className;
+    return td;
+  }
+  function rowButton(parent, text, title, handler, extraClass) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'salary-row-btn' + (extraClass ? ' ' + extraClass : '');
+    b.textContent = text;
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    b.disabled = busy;
+    b.addEventListener('click', handler);
+    parent.append(b);
+  }
+  function render() {
+    if (!isCurrent(ctx) || !ready) return;
+    const filter = $('filter').value;
+    const shown = rows.filter(r => !filter || monthOf(r.salary_month) === filter);
+    $('rows').replaceChildren();
+    $('totals').replaceChildren();
+    const totals = new Map();
+    for (const r of shown) {
+      if (!totals.has(r.currency)) totals.set(r.currency, 0);
+      // Sum integer cents, never mix currencies.
+      totals.set(r.currency, totals.get(r.currency) + Math.round(Number(r.amount) * 100));
+      const tr = $('rows').insertRow();
+      cell(tr, r.paid_at);
+      cell(tr, monthOf(r.salary_month));
+      cell(tr, types[r.kind] || r.kind);
+      cell(tr, money(Number(r.amount), r.currency), 'salary-num');
+      cell(tr, r.note || '—');
+      const buttons = cell(tr, '');
+      rowButton(buttons, '✎', 'Edit payment', () => openForm(r));
+      rowButton(buttons, '×', 'Delete payment', () => remove(r), 'salary-delete');
+    }
+    if (!totals.size) {
+      const tr = $('rows').insertRow();
+      const td = cell(tr, 'No payments yet.');
+      td.colSpan = 6;
+      td.style.textAlign = 'center';
+    }
+    for (const [currency, cents] of (totals.size ? totals : new Map([['USD', 0]]))) {
+      const card = document.createElement('div');
+      card.className = 'salary-total';
+      const title = document.createElement('small');
+      title.textContent = 'Total received · ' + currency;
+      const amount = document.createElement('strong');
+      amount.textContent = money(cents / 100, currency);
+      card.append(title, amount);
+      $('totals').append(card);
+    }
+  }
+  async function load(c) {
+    if (!isCurrent(c)) return;
+    ready = false;
+    setBusy(true);
+    // Clear stale values, including when a successful write is followed by a failed refresh.
+    rows = [];
+    $('rows').replaceChildren();
+    $('totals').replaceChildren();
+    status('Loading payments…');
+    try {
+      const response = await sbAllRows(() => scope(sb.from('salary_records').select('id,paid_at,salary_month,kind,amount,currency,note'), c)
+        .order('paid_at', { ascending: false }).order('id', { ascending: false }));
+      if (!isCurrent(c)) return;
+      if (response.error) throw response.error;
+      rows = response.data || [];
+      ready = true;
+      updateMonths();
+      status('');
+      render();
+    } catch (e) {
+      if (isCurrent(c)) status('Could not load payments. ' + errText(e), true);
+    } finally {
+      if (isCurrent(c)) setBusy(false);
+    }
+  }
+  function close() {
+    ctx = null; rows = []; editing = null; ready = false; busy = false;
+    $('modal').classList.add('hidden');
+    $('form').hidden = true;
+    $('form').reset();
+    $('rows').replaceChildren(); $('totals').replaceChildren();
+    $('filter').replaceChildren(new Option('All months', ''));
+    status('');
+    setBusy(false);
+  }
+  async function open() {
+    close();
+    const c = { team: currentTeam, uid: null };
+    ctx = c;
+    $('modal').classList.remove('hidden');
+    document.body.classList.remove('sb-open');
+    status('Loading payments…');
+    setBusy(true);
+    try {
+      const { data, error } = await sb.auth.getSession();
+      if (!isCurrent(c)) return;
+      if (error) throw error;
+      if (!data?.session?.user?.id) throw new Error('Sign in to view your payments.');
+      if (!c.team) throw new Error('Select a team first.');
+      c.uid = data.session.user.id;
+      await load(c);
+    } catch (e) {
+      if (isCurrent(c)) { status(errText(e), true); setBusy(false); }
+    }
+  }
+  function openForm(row) {
+    if (!isCurrent(ctx) || !ready || busy) return;
+    editing = row ? row.id : null;
+    $('form-title').textContent = row ? 'Edit payment' : 'Add payment';
+    $('paid').value = row?.paid_at || today();
+    $('month').value = row ? monthOf(row.salary_month) : $('filter').value || monthOf(today());
+    $('kind').value = row?.kind || 'salary';
+    $('amount').value = row?.amount ?? '';
+    $('currency').value = row?.currency || 'USD';
+    $('note').value = row?.note || '';
+    $('form').hidden = false;
+    status('');
+    $('amount').focus();
+  }
+  function cancelForm() {
+    if (busy) return;
+    $('form').hidden = true;
+    $('form').reset();
+    editing = null;
+    status('');
+  }
+  async function save(event) {
+    event.preventDefault();
+    const c = ctx;
+    if (!isCurrent(c) || !ready || busy || $('form').hidden || !$('form').reportValidity()) return;
+    const amount = Number($('amount').value);
+    const paid_at = $('paid').value, month = $('month').value, kind = $('kind').value, currency = $('currency').value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(paid_at) || !/^\d{4}-\d{2}$/.test(month) ||
+        !Object.hasOwn(types, kind) || !currencies.includes(currency) ||
+        !Number.isFinite(amount) || amount < 0.01 || amount > 999999999999.99) {
+      status('Check the date, month, type and amount.', true); return;
+    }
+    const record = { paid_at, salary_month: month + '-01', kind, amount: Math.round(amount * 100) / 100,
+      currency, note: $('note').value.trim() };
+    setBusy(true);
+    status('Saving…');
+    try {
+      const table = sb.from('salary_records');
+      const query = editing === null
+        ? table.insert({ ...record, created_by: c.uid, team_name: c.team })
+        : scope(table.update(record).eq('id', editing), c);
+      const { data, error } = await query.select('id');
+      if (!isCurrent(c)) return;
+      if (error) throw error;
+      if (!data || data.length !== 1) throw new Error('Payment could not be saved.');
+      $('form').hidden = true;
+      $('form').reset();
+      editing = null;
+      await load(c);
+    } catch (e) {
+      if (isCurrent(c)) status('Could not save payment. ' + errText(e), true);
+    } finally {
+      if (isCurrent(c)) setBusy(false);
+    }
+  }
+  async function remove(row) {
+    const c = ctx;
+    if (!isCurrent(c) || !ready || busy || !window.confirm('Delete this payment?')) return;
+    setBusy(true);
+    status('Deleting…');
+    try {
+      const { data, error } = await scope(sb.from('salary_records').delete().eq('id', row.id), c).select('id');
+      if (!isCurrent(c)) return;
+      if (error) throw error;
+      if (!data || data.length !== 1) throw new Error('Payment could not be deleted.');
+      if (editing === row.id) { $('form').hidden = true; $('form').reset(); editing = null; }
+      await load(c);
+    } catch (e) {
+      if (isCurrent(c)) status('Could not delete payment. ' + errText(e), true);
+    } finally {
+      if (isCurrent(c)) setBusy(false);
+    }
+  }
+  Object.assign(window, { openSalaryModal: open, closeSalaryModal: close, salaryRender: render,
+    salaryOpenForm: openForm, salaryCancelForm: cancelForm, salarySave: save });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && ctx && !$('modal').classList.contains('hidden')) close();
+  });
+  try {
+    sb.auth.onAuthStateChange((event, session) => {
+      if (ctx && (event === 'SIGNED_OUT' || (ctx.uid && session?.user?.id !== ctx.uid))) close();
+    });
+  } catch (_) { /* Auth startup is handled when opening the modal. */ }
+})();
+</script>
 <script>
 /* ══════════════════════════════════════════════════════════════════
    UI-шар нового дизайну: навігація, тема, ⌘K, повноекранні панелі
@@ -55410,6 +55720,7 @@ window.aqAsk = async function () {
     'geo-compare-modal': 'closeGeoCompareModal',
     'geo-details-modal': 'closeGeoModal',
     'bonus-modal':       'closeBonusModal',
+    'salary-modal':      'closeSalaryModal',
     'task-modal':        'toggleTaskModal',
     'report-modal':      'toggleReportModal',
     'gallery-modal':     'toggleGalleryModal',
@@ -55455,6 +55766,7 @@ window.aqAsk = async function () {
     ['Tasks',          'fn:toggleTaskModal',             'Tool'],
     ['Daily reports',  'fn:toggleReportModal',           'Tool'],
     ['Bonuses',        'fn:openBonusModal',              'Tool'],
+    ['Salary',         'fn:openSalaryModal',             'Tool'],
     ['Accounts',       'fn:openAccountsModal',           'Tool'],
     ['Texts',          'fn:openTextsModal',              'Tool'],
     ['Files',          'fn:openFilesModal',              'Tool'],

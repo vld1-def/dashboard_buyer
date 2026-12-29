@@ -2894,6 +2894,10 @@ rest = sub(rest,
     : 'scale=trunc(iw/2)*2:trunc(ih/2)*2');""",
   'унікалізатор: без проби — назад до вихідного розміру')
 
+# Actual salary payments — separate modal from the calculated Payslip.
+i = rest.rindex('</body>')
+rest = rest[:i] + read('salary.html') + '\n<script>\n' + read('salary.js') + '\n</script>\n' + rest[i:]
+
 # віджети — останнім скриптом перед закриттям body
 i = rest.rindex('</body>')
 rest = rest[:i] + widgets + '\n' + rest[i:]
