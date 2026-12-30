@@ -6,6 +6,7 @@
    ══════════════════════════════════════════════════════════════════ */
 
 const CF_SPEND = '#EAB308', CF_PROFIT = '#22C55E', CF_LOSS = '#EF4444';
+const CF_TOTAL = '#38BDF8';
 const CF_GEO_COLORS = ['#8B5CF6', '#22C55E', '#EAB308', '#3B82F6', '#EC4899',
                        '#22D3EE', '#F97316', '#A3E635', '#F43F5E', '#60A5FA'];
 
@@ -183,9 +184,24 @@ function cfTipRow(cells) {
   }).join(' ');
 }
 
+// Running net profit, using the unrounded daily values. Start at zero for the visible period.
+function cfRunningProfit(stats) {
+  let running = 0;
+  return stats.map(v => {
+    running += v.rev - v.s;
+    return Math.round(running * 100) / 100;
+  });
+}
+
 function renderTrend(data) {
   const el = document.getElementById('chart-trend');
-  if (!el || !data.length) return;
+  if (!el) return;
+  if (!data.length) {
+    if (window.chart1) { window.chart1.destroy(); window.chart1 = null; }
+    const tip = document.getElementById('cf-glass-tip');
+    if (tip) tip.classList.remove('is-on');
+    return;
+  }
   /* Бібліотека графіків тягнеться на вимогу (див. cfLib): поки її
      немає, домальовуємось після. Числа й картки вже на екрані. */
   if (!cfWait(el, () => renderTrend(data))) return;
@@ -240,7 +256,8 @@ function renderTrend(data) {
         pointBorderWidth: 0
       };
 
-  let datasets, stats = null;
+  let datasets, stats = null, cumulative = [], peakIndex = -1;
+  let dailyTipDataset = 0, dailyTipTotal = false;
   // Береги під крайні підписи. У режимі гео підписів немає — беруться типові.
   let padL = 2, padR = 8;
 
@@ -251,14 +268,18 @@ function renderTrend(data) {
     stats = sd.map(d => m[d]);
 
     const profits = stats.map(v => Math.round(v.rev - v.s));
+    cumulative = cfRunningProfit(stats);
+    peakIndex = cumulative.reduce((best, value, i) =>
+      best < 0 || value > cumulative[best] ? i : best, -1);
 
     /* Міряємо обидва набори, а не лише видимий: легенда перемикає їх
        на льоту, і берег, розрахований під один, зрізав би інший. */
     const spends = stats.map(v => Math.round(v.s));
     const edge = (arr, i) => (arr.length ? cfMoneyTight(Number(arr[i])) : '');
-    padL = Math.max(padL, cfEdgePad(ctx, [edge(spends, 0), edge(profits, 0)]));
+    const peakText = i => i === peakIndex ? 'Peak ' + edge(cumulative, i) : '';
+    padL = Math.max(padL, cfEdgePad(ctx, [edge(spends, 0), edge(profits, 0), peakText(0)]));
     padR = Math.max(padR, cfEdgePad(ctx,
-      [edge(spends, spends.length - 1), edge(profits, profits.length - 1)]));
+      [edge(spends, spends.length - 1), edge(profits, profits.length - 1), peakText(cumulative.length - 1)]));
 
     // Підписи над точками: поки видно spend — його суми; якщо spend вимкнули
     // в легенді, а net profit лишили — тоді суми профіту.
@@ -291,6 +312,30 @@ function renderTrend(data) {
         ...shape(CF_PROFIT, isBar
           ? (c => cfStripe(ctx, profits[c.dataIndex] >= 0 ? CF_PROFIT : CF_LOSS))
           : null)
+      },
+      {
+        label: 'Total Profit',
+        type: 'line',
+        yAxisID: 'yTotal',
+        order: -1,
+        data: cumulative,
+        borderColor: CF_TOTAL,
+        backgroundColor: CF_TOTAL,
+        borderWidth: 2.5,
+        fill: false,
+        tension: style === 'sharp' ? 0 : 0.35,
+        cubicInterpolationMode: style === 'sharp' ? 'default' : 'monotone',
+        pointRadius: c => c.dataIndex === peakIndex ? 5 : 2,
+        pointHoverRadius: 5,
+        pointBackgroundColor: CF_TOTAL,
+        pointBorderColor: cfSurface(),
+        pointBorderWidth: 1.5,
+        datalabels: {
+          display: c => c.dataIndex === peakIndex,
+          anchor: 'end', align: 'top', offset: 4, clamp: true,
+          color: CF_TOTAL, font: { weight: '700', size: 10 },
+          formatter: v => 'Peak ' + cfMoneyTight(Number(v))
+        }
       }
     ];
   } else {
@@ -365,6 +410,7 @@ function renderTrend(data) {
           labels: {
             color: muted, usePointStyle: true, pointStyle: 'rectRounded',
             boxWidth: 8, boxHeight: 8, padding: 14,
+            sort: (a, b) => a.datasetIndex - b.datasetIndex,
             font: { weight: '700', size: 11 }
           }
         },
@@ -408,11 +454,15 @@ function renderTrend(data) {
                одному рядку за раз, тому число лишаємо йому в cfTipN. */
             beforeBody(items) {
               cfTipN = isGeo ? (items || []).length : 0;
+              if (!isGeo) {
+                dailyTipDataset = items[0]?.datasetIndex ?? -1;
+                dailyTipTotal = items.some(item => item.datasetIndex === 2);
+              }
               return cfTipWide() ? cfTipRow(['GEO', 'SPEND', 'PROFIT', 'INS', 'REG', 'DEP', 'CPA']) : '';
             },
             label(c) {
               const v = isGeo ? (c.dataset.allStats || [])[c.dataIndex]
-                              : (c.datasetIndex === 0 ? stats[c.dataIndex] : null);
+                              : (c.datasetIndex === dailyTipDataset ? stats[c.dataIndex] : null);
               if (!v) return null;
               const profit = v.rev - v.s;
               const cpl = v.r > 0 ? (v.s / v.r).toFixed(1) : 0;
@@ -440,6 +490,10 @@ function renderTrend(data) {
                 ` 🏦 Revenue: $${Math.round(v.rev).toLocaleString()}`,
                 ` 📈 Net Profit: ${profit >= 0 ? '+' : '−'}$${Math.abs(Math.round(profit)).toLocaleString()}` +
                   (v.s > 0 ? `  ·  ROI ${Math.round(profit / v.s * 100)}%` : ''),
+                ...(!isGeo && dailyTipTotal ? [
+                  ` 📊 Total Profit: ${cumulative[c.dataIndex] < 0 ? '−' : '+'}$${Math.abs(cumulative[c.dataIndex]).toLocaleString('en-US', { maximumFractionDigits: 2 })}` +
+                    (c.dataIndex === peakIndex ? ' · Peak' : '')
+                ] : []),
                 ` 📲 Inst: ${v.i}   📝 Reg: ${v.r}   🎯 Dep: ${v.d}`,
                 ` 💵 CPI: $${cpi} | CPL: $${cpl} | CPA: $${cpa}`
               ];
@@ -457,7 +511,13 @@ function renderTrend(data) {
           ticks: { color: muted, font: { weight: '600', size: 11 }, callback: v => cfMoney(v) },
           grid: { color: gridC },
           border: { display: false }
-        }
+        },
+        ...(!isGeo ? { yTotal: {
+          type: 'linear', position: 'right', display: 'auto', beginAtZero: true,
+          ticks: { color: CF_TOTAL, font: { weight: '600', size: 11 }, callback: v => cfMoney(v) },
+          grid: { drawOnChartArea: false },
+          border: { display: false }
+        }} : {})
       }
     }
   });
