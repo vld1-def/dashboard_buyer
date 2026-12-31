@@ -1950,7 +1950,7 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0; position:abs
       
       <!-- Форма додавання з Пріоритетом -->
       <div class="mission-create">
-        <input type="text" id="new-task-input" placeholder="Describe the task..." class="mission-input">
+        <textarea id="new-task-input" rows="2" placeholder="Task title&#10;Description (optional)" aria-label="Task title and description" class="mission-input"></textarea>
         <select id="new-task-priority" class="mission-priority">
           <option value="Low">Low</option>
           <option value="Medium">Medium</option>
@@ -1969,10 +1969,10 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0; position:abs
 
       <!-- ТАБИ з лічильниками -->
       <div class="mission-tabs">
+        <button onclick="filterTasks('All')" id="tab-all" class="task-tab mission-tab">Всі <span id="count-all" class="mission-count">0</span></button>
         <button onclick="filterTasks('Not in progress')" id="tab-not-in-progress" class="task-tab mission-tab">В роботі <span id="count-new" class="mission-count">0</span></button>
         <button onclick="filterTasks('In progress')" id="tab-in-progress" class="task-tab mission-tab">Процес <span id="count-process" class="mission-count">0</span></button>
         <button onclick="filterTasks('Completed')" id="tab-completed" class="task-tab mission-tab">Виконано <span id="count-done" class="mission-count">0</span></button>
-        <button onclick="filterTasks('All')" id="tab-all" class="task-tab mission-tab">Всі <span id="count-all" class="mission-count">0</span></button>
       </div>
     </div>
 
@@ -2012,7 +2012,7 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0; position:abs
     <!-- Поле для редагування тексту -->
     <textarea id="detail-text-input" 
               class="w-full bg-black/20 border border-white/5 rounded-2xl p-4 text-base leading-relaxed task-text-style mb-8 h-64 outline-none focus:border-purple-500/50 transition-all resize-none custom-scrollbar"
-              placeholder="Task description..."></textarea>
+              placeholder="Title on the first line, description below"></textarea>
 
     <div class="flex gap-3">
       <button onclick="closeTaskDetails()" class="flex-1 bg-white/5 hover:bg-white/10 py-3 rounded-2xl font-black uppercase text-[10px] transition">Cancel</button>
@@ -2228,7 +2228,7 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0; position:abs
   
   let currentTeam = localStorage.getItem('selected_team') || "Makeberry";
   let currentMonthFilter = localStorage.getItem('selected_dashboard_month') || "";
-  let currentTaskFilter = 'Not in progress', currentChartMode = 'daily', currentCreativeID = '';
+  let currentTaskFilter = 'All', currentChartMode = 'daily', currentCreativeID = '';
 
   let activeCrAcc = null, activeCrGeo = null, isEditingReport = false;
 
@@ -3476,7 +3476,7 @@ const m = {};
   // У картці задачі показуємо лише перший рядок — у тексті бувають довгі
   // багаторядкові списки, які рознесли б блок на пів екрана
   function uqFirstLine(txt) {
-    const first = String(txt || '—').split(/\r?\n/).find(l => l.trim()) || '—';
+    const first = missionTaskParts(txt).title;
     return first.length > 110 ? first.slice(0, 110) + '…' : first;
   }
 
@@ -3506,7 +3506,7 @@ const m = {};
             class="mt-0.5 w-3.5 h-3.5 rounded-full border-2 shrink-0 transition
                    ${inProgress ? 'border-emerald-400 bg-emerald-400/30 hover:bg-emerald-400' : 'border-slate-600 hover:border-purple-400'}"></button>
           <div class="min-w-0 flex-1 cursor-pointer" onclick="openTaskDetails('${t.id}')">
-            <p class="text-[11px] font-bold text-slate-200 leading-snug break-words">${uqFirstLine(t.text)}</p>
+            <p class="text-[11px] font-bold text-slate-200 leading-snug break-words">${escapeHtml(uqFirstLine(t.text))}</p>
             <p class="text-[9px] font-black uppercase tracking-widest text-slate-600 mt-0.5">
               <span class="inline-block w-1.5 h-1.5 rounded-full ${dot[t.priority] || 'bg-slate-500'} align-middle mr-1"></span>${t.priority || '—'}
               ${inProgress ? '· у роботі' : ''}</p>
@@ -3515,8 +3515,8 @@ const m = {};
       }).join('');
   }
 
-  async function changeStatus(id, newStatus) {
-    event.stopPropagation();
+  async function changeStatus(id, newStatus, sourceEvent = window.event) {
+    sourceEvent?.stopPropagation();
     await sb.from('tasks').update({ status: newStatus }).eq('id', id);
     refreshTasks();
   }
@@ -6500,52 +6500,73 @@ async function tkTgHint() {
   if (h) h.classList.toggle('hidden', tkTgOk !== false);
 }
 
-function renderTasks(filter) {
-  const container = document.getElementById('task-list-container'); 
-  if (!container) return;
-  container.innerHTML = ''; 
+// The first non-empty line is the task title; the original text stays intact in the database.
+function missionTaskParts(text) {
+  const lines = String(text ?? '').replace(/\r\n?/g, '\n').trim().split('\n');
+  return { title: (lines.shift() || '').trim() || 'Untitled task', description: lines.join('\n').trim() };
+}
 
+function renderTasks(filter) {
+  const container = document.getElementById('task-list-container');
+  if (!container) return;
+  const completedWasOpen = !!container.querySelector('.mission-completed[open]');
   document.querySelectorAll('.task-tab').forEach(t => t.classList.remove('active'));
   const activeTab = document.getElementById('tab-' + filter.toLowerCase().replace(/\s+/g, '-'));
   if (activeTab) activeTab.classList.add('active');
-
-  const filtered = filter === 'All' ? taskData : taskData.filter(t => t.status === filter);
-  
+  const priorityOrder = { High: 1, Medium: 2, Low: 3 };
+  const statuses = { 'Not in progress': 'To do', 'In progress': 'In progress', Completed: 'Done' };
+  const statusClasses = { 'Not in progress': 'todo', 'In progress': 'progress', Completed: 'done' };
+  const sort = (a,b) => (priorityOrder[a.priority] || 4) - (priorityOrder[b.priority] || 4) ||
+    String(b.created_at || '').localeCompare(String(a.created_at || '')) || Number(b.id) - Number(a.id);
+  const filtered = (filter === 'All' ? [...taskData] : taskData.filter(t => t.status === filter)).sort(sort);
   if (!filtered.length) {
-    container.innerHTML = '<div class="mission-empty">No tasks in "' + escapeHtml(String(filter)) + '"</div>';
+    container.innerHTML = '<div class="mission-empty">No tasks in this view</div>';
     return;
   }
-
-  const priorityOrder = { High: 1, Medium: 2, Low: 3 };
-  const statuses = { 'Not in progress': 'To do', 'In progress': 'In progress', Completed: 'Completed' };
-  const statusClasses = { 'Not in progress': 'todo', 'In progress': 'progress', Completed: 'done' };
-  container.innerHTML = [...filtered].sort((a,b) => (priorityOrder[a.priority] || 4) - (priorityOrder[b.priority] || 4) || b.id - a.id).map(t => {
-    const id = escapeHtml(String(t.id));
-    const priority = priorityOrder[t.priority] ? t.priority : 'Low';
-    const status = statuses[t.status] || statuses['Not in progress'];
-    const state = statusClasses[t.status] || 'todo';
-    const switches = Object.keys(statuses).map(k =>
-      `<button type="button" class="mission-state-btn is-${statusClasses[k]}${k === t.status ? ' is-current' : ''}"
-        title="${statuses[k]}" aria-label="Mark as ${statuses[k]}" aria-pressed="${k === t.status}" data-task-id="${id}" data-status="${k}"
-        onclick="changeStatus(this.dataset.taskId, this.dataset.status)"><span></span></button>`).join('');
-    return `<article class="mission-card is-${priority.toLowerCase()}">
-      <button type="button" class="mission-card-main" data-task-id="${id}" onclick="openTaskDetails(this.dataset.taskId)">
-        <span class="mission-card-meta">
-          <span class="mission-priority-badge">${priority}</span>
-          <span class="mission-card-date">${escapeHtml(String(normalizeDate(t.created_at)))}</span>
-          ${t.tag === 'TeamLead' ? '<span class="mission-tl">TL</span>' : ''}
-          ${tkRemindBadge(t)}
+  const renderRow = (task, focus = false) => {
+    const id = escapeHtml(String(task.id));
+    const priority = Object.prototype.hasOwnProperty.call(priorityOrder, task.priority) ? task.priority : 'Low';
+    const status = Object.prototype.hasOwnProperty.call(statuses, task.status) ? task.status : 'Not in progress';
+    const state = statusClasses[status];
+    const parts = missionTaskParts(task.text);
+    const options = Object.keys(statuses).map(k =>
+      `<option value="${k}"${k === status ? ' selected' : ''}>${statuses[k]}</option>`).join('');
+    const marker = focus
+      ? '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17V3m0 1c4-3 8 3 12 0v9c-4 3-8-3-12 0"/></svg>'
+      : state === 'done'
+        ? '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.5"/><path d="m6.5 10 2.3 2.3 4.7-4.7"/></svg>'
+        : '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10" cy="10" r="7"/></svg>';
+    return `<article class="mission-item is-${priority.toLowerCase()}${focus ? ' is-focus' : ''}${state === 'done' ? ' is-completed' : ''}">
+      <button type="button" class="mission-item-main" data-task-id="${id}" onclick="openTaskDetails(this.dataset.taskId)">
+        <span class="mission-mark" aria-hidden="true">${marker}</span>
+        <span class="mission-item-copy">
+          <span class="mission-item-title">${escapeHtml(parts.title)}</span>
+          ${parts.description ? `<span class="mission-item-description">${escapeHtml(parts.description)}</span>` : ''}
+          <span class="mission-item-meta">
+            <span class="mission-item-priority">${priority}</span>
+            <span>${escapeHtml(String(normalizeDate(task.created_at)))}</span>
+            ${task.tag === 'TeamLead' ? '<span class="mission-tl">TL</span>' : ''}
+            ${tkRemindBadge(task)}
+          </span>
         </span>
-        <span class="mission-card-text">${escapeHtml(String(t.text || ''))}</span>
       </button>
-      <div class="mission-card-foot">
-        <span class="mission-status is-${state}"><i></i>${status}</span>
-        <span class="mission-actions">${switches}
-          <button type="button" class="mission-delete" title="Delete task" aria-label="Delete task" data-task-id="${id}" onclick="deleteTaskRow(this.dataset.taskId)">✕</button>
-        </span>
-      </div>
+      <span class="mission-item-actions">
+        <select class="mission-status-select is-${state}" data-task-id="${id}" aria-label="Task status" onchange="changeStatus(this.dataset.taskId, this.value, event)">${options}</select>
+        <button type="button" class="mission-delete" title="Delete task" aria-label="Delete task" data-task-id="${id}" onclick="deleteTaskRow(this.dataset.taskId)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h14M7 5V3h6v2M5 5l1 12h8l1-12M8 8v6m4-6v6"/></svg></button>
+      </span>
     </article>`;
-  }).join('');
+  };
+  const open = filtered.filter(t => t.status !== 'Completed');
+  const high = open.filter(t => t.priority === 'High');
+  const next = open.filter(t => t.priority !== 'High');
+  const done = filtered.filter(t => t.status === 'Completed');
+  const section = (label, items, focus) => items.length ?
+    `<section class="mission-section${focus ? ' mission-focus' : ''}"><h3 class="mission-section-title">${label}<span>${items.length}</span></h3><div class="mission-section-items">${items.map(t => renderRow(t, focus)).join('')}</div></section>` : '';
+  const completed = done.length ? (filter === 'Completed'
+    ? section('Completed', done, false)
+    : `<details class="mission-completed"${completedWasOpen ? ' open' : ''}><summary><span class="mission-completed-title"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.5"/><path d="m6.5 10 2.3 2.3 4.7-4.7"/></svg>Completed <span>${done.length}</span></span><svg class="mission-disclosure" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 5 5 5-5"/></svg></summary><div class="mission-section-items">${done.map(t => renderRow(t)).join('')}</div></details>`)
+    : '';
+  container.innerHTML = section('High priority', high, true) + section('Up next', next, false) + completed;
 }
 
 // Функція видалення таска (SQL)
